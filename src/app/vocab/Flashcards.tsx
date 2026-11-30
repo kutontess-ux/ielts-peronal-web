@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ArrowLeft, ArrowLeftRight, ArrowRight, CalendarClock, Check, Home, PartyPopper,
+  ArrowLeft, ArrowLeftRight, ArrowRight, CalendarClock, Check, PartyPopper,
   Pause, Play, Repeat, RotateCcw, Shuffle, Sparkles, Star, Undo2, Volume2, X,
 } from "lucide-react";
 import { type Word } from "@/lib/mock";
@@ -13,6 +13,7 @@ import { recordStudySetSession, type StudySetReviewResult } from "@/lib/study-se
 import { clearStudyDraft, loadStudyDraft, saveStudyDraft } from "@/lib/study-drafts";
 import {
   getTtsSettings,
+  playCompletionSound,
   saveTtsSettings,
   speakVietnamese,
   speakWord,
@@ -99,7 +100,6 @@ export default function Flashcards({
   const [autoplayReadVi, setAutoplayReadVi] = useState(() => getTtsSettings().autoplayReadVi);
   const [star, setStar] = useState<Record<number, boolean>>(() => initialDraft?.star ?? {});
   const [history, setHistory] = useState<HistoryEntry[]>(() => initialDraft?.history ?? []);
-  const [srsMsg, setSrsMsg] = useState("");
   const [reviewSchedule, setReviewSchedule] = useState<StudySetReviewResult | null>(null);
 
   // Touch swipe state (chỉ kích hoạt trên thiết bị cảm ứng như Android/iOS, PC giữ nguyên)
@@ -153,19 +153,12 @@ export default function Flashcards({
   const syncDeckToSrs = useCallback(async (wordList: Word[]) => {
     try {
       const ids = wordList.map((w) => w.id);
-      const res = await enrollWordsInSrs(ids);
+      await enrollWordsInSrs(ids);
       notifyDueUpdated();
-      setSrsMsg(
-        res.enrolled > 0
-          ? isAdmin && res.deferred > 0
-            ? `Đã chuyển ${res.enrolled} từ vào Ôn tập (${res.deferred} từ mới được dời sang từ ${res.scheduledFromDay ?? "ngày sau"} vì hôm nay đã đủ chỉ tiêu — nên ôn hết từ cũ trước)`
-            : `Đã chuyển ${res.enrolled} từ mới vào Ôn tập`
-          : "Các từ trong học phần này đã nằm sẵn trong Ôn tập"
-      );
     } catch {
       // bỏ qua nếu chưa kết nối DB
     }
-  }, [isAdmin]);
+  }, []);
 
   const mark = useCallback(
     (status: HistoryStatus) => {
@@ -182,6 +175,7 @@ export default function Flashcards({
       setFlipped(false);
       setIdx(nextIdx);
       if (nextIdx >= deck.length) {
+        playCompletionSound();
         const knownCount = nextHistory.filter((h) => h.status === "known").length;
         const unknownCount = nextHistory.filter((h) => h.status === "unknown").length;
         const totalClassified = knownCount + unknownCount;
@@ -225,7 +219,6 @@ export default function Flashcards({
     setHistory([]);
     setFlipped(false);
     setAutoplay(false);
-    setSrsMsg("");
     setReviewSchedule(null);
   };
 
@@ -242,7 +235,6 @@ export default function Flashcards({
     setHistory([]);
     setFlipped(false);
     setAutoplay(false);
-    setSrsMsg("");
     setReviewSchedule(null);
   };
 
@@ -396,15 +388,9 @@ export default function Flashcards({
         <p className="mt-2 text-muted">{title} · {deck.length} thẻ</p>
 
         {isAdmin && reviewSchedule && (
-          <div className="mx-auto mt-4 inline-flex flex-wrap items-center justify-center gap-2 rounded-2xl bg-brand/15 px-4 py-2 text-xs font-bold text-brand-hover">
+          <div className="mx-auto mt-3 inline-flex flex-wrap items-center justify-center gap-2 rounded-2xl bg-brand/15 px-4 py-2 text-xs font-bold text-brand-hover">
             <CalendarClock size={15} />
             Đã hẹn tự ôn lại học phần sau {reviewSchedule.intervalDays} ngày (Mức {reviewSchedule.nextLevel}/5)
-          </div>
-        )}
-
-        {srsMsg && (
-          <div className="mx-auto mt-2.5 inline-flex items-center gap-2 rounded-full bg-emerald-500/15 px-4 py-1.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300">
-            <Repeat size={14} /> {srsMsg}
           </div>
         )}
 
@@ -429,56 +415,59 @@ export default function Flashcards({
           </div>
         </div>
 
-        <div className="mt-8 flex flex-wrap justify-center gap-3">
+        <div className="mx-auto mt-6 max-w-md space-y-2.5">
           {unknownList.length > 0 && (
             <button
               onClick={() => restart(unknownList)}
-              className="inline-flex items-center gap-2 rounded-full bg-brand px-6 py-3 text-sm font-bold text-white hover:bg-brand-hover hover:text-bg"
+              className="flex w-full items-center justify-center gap-2 rounded-full bg-brand px-5 py-3 text-sm font-bold text-white transition hover:bg-brand-hover hover:text-bg"
             >
-              <RotateCcw size={16} /> Chỉ học lại {unknownList.length} từ chưa biết
+              <RotateCcw size={16} /> Học lại {unknownList.length} từ chưa biết
             </button>
           )}
-          {onSwitchToLearn && (
+
+          <div className="grid grid-cols-2 gap-2.5">
+            {onSwitchToLearn && (
+              <button
+                type="button"
+                onClick={onSwitchToLearn}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-sm font-bold transition ${
+                  unknownList.length === 0
+                    ? "col-span-2 bg-brand text-white hover:bg-brand-hover hover:text-bg"
+                    : "bg-brand/15 text-brand-hover hover:bg-brand hover:text-white"
+                }`}
+              >
+                <Sparkles size={15} /> Luyện tập
+              </button>
+            )}
+            <Link
+              href="/vocab/review"
+              className="inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-500/15 px-4 py-2.5 text-sm font-bold text-emerald-700 transition hover:bg-emerald-500/25 dark:bg-emerald-400/15 dark:text-emerald-300"
+            >
+              <Repeat size={15} /> Ôn tập
+            </Link>
             <button
-              type="button"
-              onClick={onSwitchToLearn}
-              className="inline-flex items-center gap-2 rounded-full bg-brand/15 px-6 py-3 text-sm font-bold text-brand-hover hover:bg-brand hover:text-white"
+              onClick={() => restart(words)}
+              className="inline-flex items-center justify-center gap-1.5 rounded-full bg-line px-4 py-2.5 text-sm font-bold transition hover:bg-card-hover"
             >
-              <Sparkles size={16} /> Luyện tập (Trắc nghiệm / Gõ từ)
+              <RotateCcw size={15} /> Học lại
             </button>
-          )}
-          <Link
-            href="/vocab/review"
-            className="inline-flex items-center gap-2 rounded-full bg-emerald-500/15 px-6 py-3 text-sm font-bold text-emerald-700 hover:bg-emerald-500/25 dark:bg-emerald-400/15 dark:text-emerald-300"
-          >
-            <Repeat size={16} /> Đi ôn tập
-          </Link>
-          {starredWords.length > 0 && (
             <button
-              onClick={() => restart(starredWords)}
-              className="inline-flex items-center gap-2 rounded-full bg-amber-500/15 px-6 py-3 text-sm font-bold text-amber-700 hover:bg-amber-500/25 dark:bg-yellow-400/20 dark:text-yellow-300 dark:hover:bg-yellow-400/30"
+              onClick={onBack}
+              className={`inline-flex items-center justify-center gap-1.5 rounded-full bg-line px-4 py-2.5 text-sm font-bold transition hover:bg-card-hover ${
+                onSwitchToLearn ? "" : "col-span-2"
+              }`}
             >
-              <Star size={16} /> Học {starredWords.length} từ gắn sao
+              Chọn bộ khác
             </button>
-          )}
-          <button
-            onClick={() => restart(words)}
-            className="inline-flex items-center gap-2 rounded-full bg-line px-6 py-3 text-sm font-bold hover:bg-card-hover"
-          >
-            <RotateCcw size={16} /> Học lại toàn bộ
-          </button>
-          <button
-            onClick={onBack}
-            className="inline-flex items-center gap-2 rounded-full bg-line px-6 py-3 text-sm font-bold hover:bg-card-hover"
-          >
-            Chọn bộ khác
-          </button>
-          <Link
-            href="/"
-            className="inline-flex items-center gap-2 rounded-full bg-bg px-6 py-3 text-sm font-bold text-muted hover:text-ink"
-          >
-            <Home size={16} /> Về Trang chủ
-          </Link>
+            {starredWords.length > 0 && (
+              <button
+                onClick={() => restart(starredWords)}
+                className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-full bg-amber-500/15 px-4 py-2.5 text-sm font-bold text-amber-700 transition hover:bg-amber-500/25 dark:bg-yellow-400/20 dark:text-yellow-300 dark:hover:bg-yellow-400/30"
+              >
+                <Star size={15} /> Học {starredWords.length} từ gắn sao
+              </button>
+            )}
+          </div>
         </div>
       </div>
     );

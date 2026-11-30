@@ -412,3 +412,39 @@ export function stopSpeaking(): void {
     }
   }
 }
+
+/**
+ * Phát âm thanh chúc mừng ngắn khi hoàn thành bộ thẻ
+ */
+export function playCompletionSound(): void {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  const playChime = () => {
+    const now = ctx.currentTime;
+    const notes = [523.25, 659.25, 783.99, 1046.5]; // C5 - E5 - G5 - C6
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, now + i * 0.085);
+
+      const start = now + i * 0.085;
+      const dur = i === notes.length - 1 ? 0.36 : 0.16;
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(0.14, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + dur + 0.02);
+    });
+  };
+
+  if (ctx.state === "suspended") {
+    ctx.resume().then(playChime).catch(() => {});
+  } else {
+    playChime();
+  }
+}
