@@ -16,6 +16,7 @@ import {
   PartyPopper,
   Repeat,
   RotateCcw,
+  SlidersHorizontal,
   Sparkles,
   Volume2,
   X,
@@ -247,11 +248,33 @@ export default function StudySetLearn({
   const [feedback, setFeedback] = useState<FeedbackState | null>(null);
   const [reviewSchedule, setReviewSchedule] = useState<StudySetReviewResult | null>(null);
   const [srsMsg, setSrsMsg] = useState("");
+  const [modeMenuOpen, setModeMenuOpen] = useState(false);
 
   const completionRecordedRef = useRef(false);
   const advancingRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const enrolledIdsRef = useRef<Set<number>>(new Set());
+  const modeMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!modeMenuOpen) return;
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      if (modeMenuRef.current && !modeMenuRef.current.contains(e.target as Node)) {
+        setModeMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setModeMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("touchstart", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("touchstart", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [modeMenuOpen]);
 
   const currentItem = queue[0] ?? null;
   const done = queue.length === 0;
@@ -700,6 +723,110 @@ export default function StudySetLearn({
 
         <div className="flex flex-wrap items-center gap-2">
           <VoiceSettingsButton variant="compact" />
+
+          <div ref={modeMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setModeMenuOpen((o) => !o)}
+              aria-expanded={modeMenuOpen}
+              aria-haspopup="true"
+              title="Chế độ luyện tập & chiều hỏi"
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                modeMenuOpen
+                  ? "border-brand bg-brand/10 text-brand dark:text-brand-hover"
+                  : "border-line bg-card text-muted hover:border-brand-hover hover:text-ink"
+              }`}
+            >
+              <SlidersHorizontal size={13} />
+              <span>Chế độ</span>
+            </button>
+
+            {modeMenuOpen && (
+              <div className="absolute left-0 top-full z-40 mt-2 w-60 rounded-2xl border border-line bg-card p-3 shadow-xl sm:left-auto sm:right-0">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-muted">
+                  Chế độ học
+                </div>
+                <div className="mt-1.5 space-y-1">
+                  {(
+                    [
+                      ["mixed", "Kết hợp", Sparkles],
+                      ["choice", "Trắc nghiệm", ListChecks],
+                      ["type", "Gõ từ", Keyboard],
+                    ] as const
+                  ).map(([m, label, Icon]) => {
+                    const active = learnMode === m;
+                    return (
+                      <button
+                        key={m}
+                        type="button"
+                        disabled={Boolean(feedback)}
+                        onClick={() => {
+                          changeLearnMode(m);
+                          setModeMenuOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold transition ${
+                          active
+                            ? "bg-brand text-white"
+                            : "text-ink hover:bg-bg"
+                        } disabled:opacity-50`}
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <Icon size={14} />
+                          {label}
+                        </span>
+                        {active && <Check size={13} />}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="my-2.5 border-t border-line" />
+
+                <div className="text-[11px] font-bold uppercase tracking-wider text-muted">
+                  Chiều câu hỏi
+                </div>
+                <div className="mt-1.5 space-y-1">
+                  {(
+                    [
+                      ["meaning", "Nghĩa → Từ"],
+                      ["word", "Từ → Nghĩa"],
+                    ] as const
+                  ).map(([side, label]) => {
+                    const active = promptSide === side;
+                    return (
+                      <button
+                        key={side}
+                        type="button"
+                        disabled={Boolean(feedback)}
+                        onClick={() => {
+                          changePromptSide(side);
+                          setModeMenuOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold transition ${
+                          active
+                            ? "bg-brand text-white"
+                            : "text-ink hover:bg-bg"
+                        } disabled:opacity-50`}
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <ArrowLeftRight size={14} />
+                          {label}
+                        </span>
+                        {active && <Check size={13} />}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {feedback && (
+                  <p className="mt-2 text-[11px] text-muted">
+                    Bấm Tiếp tục để đổi chế độ.
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
           {(masteredIds.size > 0 || phase1PassedIds.size > 0 || missedIds.size > 0) && (
             <button
               type="button"
@@ -731,43 +858,6 @@ export default function StudySetLearn({
           className="h-full bg-brand-hover transition-all"
           style={{ width: `${progressPct}%` }}
         />
-      </div>
-
-      {/* Chọn chế độ kiểu Quizlet */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex flex-wrap rounded-full border border-line bg-card p-0.5 text-xs font-semibold">
-          {(
-            [
-              ["mixed", "Kết hợp", Sparkles],
-              ["choice", "Trắc nghiệm", ListChecks],
-              ["type", "Gõ từ", Keyboard],
-            ] as const
-          ).map(([m, label, Icon]) => (
-            <button
-              key={m}
-              type="button"
-              disabled={Boolean(feedback)}
-              onClick={() => changeLearnMode(m)}
-              className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 transition ${
-                learnMode === m ? "bg-brand text-white" : "text-muted hover:text-ink"
-              } disabled:opacity-60`}
-            >
-              <Icon size={13} /> {label}
-            </button>
-          ))}
-        </div>
-
-        <button
-          type="button"
-          disabled={Boolean(feedback)}
-          onClick={() =>
-            changePromptSide(promptSide === "meaning" ? "word" : "meaning")
-          }
-          className="inline-flex items-center gap-1.5 rounded-full border border-line bg-card px-3.5 py-1.5 text-xs font-semibold text-ink hover:border-brand-hover disabled:opacity-50"
-        >
-          <ArrowLeftRight size={13} className="text-brand-hover" />
-          {promptSide === "meaning" ? "Nghĩa → Từ" : "Từ → Nghĩa"}
-        </button>
       </div>
 
       {/* Thẻ câu hỏi */}
