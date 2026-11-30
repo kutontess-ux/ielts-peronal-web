@@ -267,7 +267,6 @@ export default function StudySetLearn({
   const completionRecordedRef = useRef(false);
   const advancingRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const enrolledIdsRef = useRef<Set<number>>(new Set());
   const modeMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {

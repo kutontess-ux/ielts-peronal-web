@@ -1,17 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/supabase-server";
-import { DEFAULT_USER_SETTINGS } from "@/lib/srs";
+import { DEFAULT_USER_SETTINGS, getVnLogicalDayBounds, State } from "@/lib/srs";
 import { isWebPushConfigured, sendPushNotification } from "@/lib/web-push";
-
-const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
-
-function getVnDayStartIso(nowMs = Date.now()): string {
-  const vnNow = new Date(nowMs + VN_OFFSET_MS);
-  const startUtcMs =
-    Date.UTC(vnNow.getUTCFullYear(), vnNow.getUTCMonth(), vnNow.getUTCDate(), 0, 0, 0, 0) -
-    VN_OFFSET_MS;
-  return new Date(startUtcMs).toISOString();
-}
 
 export async function POST() {
   try {
@@ -42,9 +32,9 @@ export async function POST() {
       );
     }
 
-    const nowMs = Date.now();
-    const nowIso = new Date(nowMs).toISOString();
-    const startIso = getVnDayStartIso(nowMs);
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const { startIso } = getVnLogicalDayBounds(now);
 
     const [{ data: settingsRow }, { count: overdueCount }, { count: reviewedToday }] =
       await Promise.all([
@@ -58,6 +48,7 @@ export async function POST() {
           .select("word_id,words!inner(status)", { count: "exact", head: true })
           .eq("user_id", ctx.user.id)
           .eq("words.status", "approved")
+          .in("state", [State.Learning, State.Review, State.Relearning])
           .lte("next_review_at", nowIso),
         ctx.db
           .from("reviews")

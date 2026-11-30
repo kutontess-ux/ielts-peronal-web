@@ -152,6 +152,7 @@ export async function GET(req: Request) {
             .select("word_id,words!inner(status)", { count: "exact", head: true })
             .eq("user_id", userId)
             .eq("words.status", "approved")
+            .in("state", [1, 2, 3])
             .lte("next_review_at", nowIso),
           db
             .from("reviews")

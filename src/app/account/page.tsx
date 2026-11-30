@@ -675,11 +675,11 @@ export default function AccountPage() {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <label className="block rounded-xl border border-line/70 bg-bg/60 p-3.5">
               <span className="block text-xs font-bold text-ink">Giới hạn ôn / ngày</span>
-              <span className="block text-[11px] text-muted">5 – 500 từ</span>
+              <span className="block text-[11px] text-muted">50 – 200 từ (mặc định 120)</span>
               <input
                 type="number"
-                min={5}
-                max={500}
+                min={50}
+                max={200}
                 disabled={!settingsLoaded}
                 value={settings.daily_review_limit}
                 onChange={(e) => {
@@ -695,11 +695,11 @@ export default function AccountPage() {
 
             <label className="block rounded-xl border border-line/70 bg-bg/60 p-3.5">
               <span className="block text-xs font-bold text-ink">Từ mới / ngày</span>
-              <span className="block text-[11px] text-muted">0 – 200 từ</span>
+              <span className="block text-[11px] text-muted">5 – 20 từ (mặc định 10)</span>
               <input
                 type="number"
-                min={0}
-                max={200}
+                min={5}
+                max={20}
                 disabled={!settingsLoaded}
                 value={settings.daily_new_limit}
                 onChange={(e) => {
