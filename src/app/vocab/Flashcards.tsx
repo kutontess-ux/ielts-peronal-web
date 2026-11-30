@@ -6,7 +6,7 @@ import {
   ArrowLeft, ArrowLeftRight, ArrowRight, CalendarClock, Check, Home, PartyPopper,
   Pause, Play, Repeat, RotateCcw, Shuffle, Sparkles, Star, Undo2, Volume2, X,
 } from "lucide-react";
-import { levelColor, type Word } from "@/lib/mock";
+import { type Word } from "@/lib/mock";
 import { enrollWordsInSrs } from "@/lib/srs";
 import { notifyDueUpdated } from "@/lib/due-events";
 import { recordStudySetSession, type StudySetReviewResult } from "@/lib/study-sets";
@@ -678,9 +678,13 @@ export default function Flashcards({
                 style={{ backfaceVisibility: "hidden", transform: "rotateX(0deg)" }}
               >
                 <div className="flex items-center justify-between gap-2 text-muted">
-                  <span className={`rounded-full px-3 py-1 text-xs font-bold ${levelColor[card.level]}`}>
-                    {card.level} · {card.topic}
-                  </span>
+                  {meaningFirst ? (
+                    <span className="text-xs font-semibold text-muted">
+                      {card.level} · {card.topic}
+                    </span>
+                  ) : (
+                    <span />
+                  )}
                   <div className="flex gap-3" onClick={(e) => e.stopPropagation()}>
                     <button type="button" title="Phát âm (A)" onClick={() => speak(card.word)} className="hover:text-ink">
                       <Volume2 size={21} strokeWidth={1.6} />
@@ -691,7 +695,6 @@ export default function Flashcards({
                   </div>
                 </div>
                 <div className="my-4 flex flex-1 flex-col items-center justify-center">{frontContent}</div>
-                <div className="text-center text-sm text-muted/70">Bấm thẻ hoặc Space để lật</div>
               </div>
 
               <div
@@ -700,54 +703,21 @@ export default function Flashcards({
                 }`}
                 style={{ backfaceVisibility: "hidden", transform: "rotateX(180deg)" }}
               >
+                {!meaningFirst && (
+                  <div className="text-xs font-semibold text-muted">
+                    {card.level} · {card.topic}
+                  </div>
+                )}
                 <div className="my-4 flex flex-1 flex-col justify-center">{backContent}</div>
-                <div className="text-center text-sm text-muted/70">Bấm lại để lật về mặt trước</div>
               </div>
             </div>
           </div>
         );
       })()}
 
-      {/* Nút điều khiển dưới thẻ kiểu Quizlet */}
-      <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5 sm:justify-between sm:gap-3">
-        <div className="flex items-center gap-2">
-          <button
-            onClick={undo}
-            disabled={history.length === 0}
-            title="Quay lại thẻ trước"
-            className="flex h-11 w-11 items-center justify-center rounded-full bg-card text-muted hover:bg-card-hover hover:text-ink disabled:opacity-30"
-          >
-            <Undo2 size={18} />
-          </button>
-          <button
-            onClick={() => setAutoplay((a) => !a)}
-            title="Tự động phát"
-            className={`inline-flex h-11 items-center gap-1.5 rounded-full px-4 text-sm font-semibold transition ${
-              autoplay ? "bg-brand text-white" : "bg-card text-muted hover:bg-card-hover hover:text-ink"
-            }`}
-          >
-            {autoplay ? <Pause size={16} /> : <Play size={16} />}
-            {autoplay ? "Đang phát" : "Tự phát"}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              const next = !autoplayReadVi;
-              setAutoplayReadVi(next);
-              saveTtsSettings({ autoplayReadVi: next });
-            }}
-            title="Khi Tự phát: đọc tiếng Anh rồi lật thẻ đọc thêm nghĩa tiếng Việt"
-            className={`inline-flex h-11 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition ${
-              autoplayReadVi
-                ? "border-brand bg-brand/15 text-brand-hover"
-                : "border-line bg-card text-muted hover:bg-card-hover hover:text-ink"
-            }`}
-          >
-            EN → VI {autoplayReadVi ? "Bật" : "Tắt"}
-          </button>
-        </div>
-
-        <div className="order-first flex w-full items-center justify-center gap-2 sm:order-none sm:w-auto sm:gap-2.5">
+      {/* Nút điều khiển dưới thẻ */}
+      <div className="mt-5 space-y-2.5">
+        <div className="flex items-center justify-center gap-2 sm:gap-2.5">
           <button
             onClick={() => mark("unknown")}
             className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full border-2 border-orange-500/50 px-3.5 py-2.5 text-sm font-bold text-orange-700 hover:bg-orange-500/10 dark:border-orange-400/60 dark:text-orange-300 dark:hover:bg-orange-400/10 sm:flex-initial sm:px-5 sm:text-base"
@@ -770,29 +740,60 @@ export default function Flashcards({
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+          <button
+            onClick={undo}
+            disabled={history.length === 0}
+            title="Quay lại thẻ trước"
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-card text-muted hover:bg-card-hover hover:text-ink disabled:opacity-30"
+          >
+            <Undo2 size={16} />
+          </button>
+          <button
+            onClick={() => setAutoplay((a) => !a)}
+            title="Tự động phát"
+            className={`inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition ${
+              autoplay ? "bg-brand text-white" : "bg-card text-muted hover:bg-card-hover hover:text-ink"
+            }`}
+          >
+            {autoplay ? <Pause size={14} /> : <Play size={14} />}
+            {autoplay ? "Đang phát" : "Tự phát"}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const next = !autoplayReadVi;
+              setAutoplayReadVi(next);
+              saveTtsSettings({ autoplayReadVi: next });
+            }}
+            title="Khi Tự phát: đọc tiếng Anh rồi lật thẻ đọc thêm nghĩa tiếng Việt"
+            className={`inline-flex h-9 items-center rounded-full border px-2.5 text-xs font-semibold transition ${
+              autoplayReadVi
+                ? "border-brand bg-brand/15 text-brand-hover"
+                : "border-line bg-card text-muted hover:bg-card-hover hover:text-ink"
+            }`}
+          >
+            EN→VI
+          </button>
           <button
             onClick={() => setMeaningFirst((m) => !m)}
             title="Đổi mặt trước (Từ ↔ Nghĩa)"
-            className={`inline-flex h-11 items-center gap-1.5 rounded-full px-4 text-sm font-semibold transition ${
+            className={`inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition ${
               meaningFirst ? "bg-ink text-bg" : "bg-card text-muted hover:bg-card-hover hover:text-ink"
             }`}
           >
-            <ArrowLeftRight size={16} /> {meaningFirst ? "Nghĩa trước" : "Từ trước"}
+            <ArrowLeftRight size={14} /> {meaningFirst ? "Nghĩa trước" : "Từ trước"}
           </button>
           <button
             onClick={shuffleDeck}
             title="Trộn thẻ"
-            className="flex h-11 w-11 items-center justify-center rounded-full bg-card text-muted hover:bg-card-hover hover:text-ink"
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-card text-muted hover:bg-card-hover hover:text-ink"
           >
-            <Shuffle size={18} />
+            <Shuffle size={16} />
           </button>
         </div>
       </div>
 
-      <p className="mt-4 text-center text-xs text-muted md:hidden">
-        Vuốt phải: Đã biết · Vuốt trái: Chưa biết · Chạm thẻ để lật
-      </p>
       <p className="mt-4 hidden text-center text-xs text-muted md:block">
         Phím tắt: Space lật thẻ · ← Chưa biết · → Đã biết · Enter xem tiếp · A phát âm · S gắn sao
       </p>
