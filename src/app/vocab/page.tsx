@@ -44,12 +44,6 @@ import StudySetTest from "./StudySetTest";
 
 const LEVELS = ["A2", "B1", "B2", "C1", "C2"] as const;
 
-const AI_PRESETS = [
-  "12 từ vựng IELTS C1 chủ đề Môi trường cho Writing Task 2",
-  "10 collocations hay về Công nghệ & AI trình độ B2–C1",
-  "12 từ vựng miêu tả xu hướng biểu đồ Writing Task 1",
-];
-
 type PreviewItem = {
   input: string;
   status: "new" | "duplicate" | "invalid";
@@ -789,9 +783,6 @@ function StudySetModal({
             </div>
           ) : mode === "quick-add" ? (
             <div className="space-y-3">
-              <p className="text-xs text-muted">
-                Nhập danh sách từ tiếng Anh (mỗi dòng 1 từ hoặc cách nhau bằng dấu phẩy). Hệ thống sẽ tự tra nghĩa, lưu vào Kho từ vựng và thêm sẵn vào học phần này.
-              </p>
               <textarea
                 rows={5}
                 value={quickText}
@@ -816,27 +807,13 @@ function StudySetModal({
             </div>
           ) : mode === "ai-create" ? (
             <div className="space-y-3">
-              <p className="text-xs text-muted">
-                Mô tả chủ đề, band điểm hoặc mục tiêu học tập bằng tiếng Việt/Anh. AI sẽ tự hiểu nhu cầu, gợi ý tên học phần, tra nghĩa + IPA + ví dụ và tạo bộ Flashcard để bạn duyệt ngay.
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {AI_PRESETS.map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setAiPrompt(preset)}
-                    className="rounded-full border border-line bg-bg px-3 py-1 text-[11px] font-medium text-muted transition hover:border-brand hover:text-ink"
-                  >
-                    {preset}
-                  </button>
-                ))}
-              </div>
               <textarea
                 rows={3}
                 value={aiPrompt}
                 onChange={(e) => setAiPrompt(e.target.value)}
-                placeholder="Vd: Tạo giúp tôi 15 từ vựng Band 7.0+ chủ đề Urbanization cho IELTS Writing Task 2 kèm câu ví dụ..."
-                className="w-full rounded-2xl border border-line p-3.5 text-sm outline-none focus:border-brand-hover"
+                disabled={aiBusy === "generate"}
+                placeholder="Nhập chủ đề hoặc yêu cầu..."
+                className="w-full rounded-2xl border border-line p-3.5 text-sm outline-none focus:border-brand-hover disabled:opacity-60"
               />
               {aiErr && (
                 <div className="rounded-xl bg-rose-500/15 px-3.5 py-2 text-xs text-rose-700 dark:bg-rose-400/15 dark:text-rose-300">
@@ -850,10 +827,19 @@ function StudySetModal({
                 className="inline-flex items-center gap-2 rounded-full bg-brand px-5 py-2 text-xs font-bold text-white hover:bg-brand-hover hover:text-bg disabled:opacity-40"
               >
                 {aiBusy === "generate" ? <Loader2 size={14} className="animate-spin" /> : <Bot size={14} />}
-                {aiBusy === "generate" ? "AI đang phân tích & tạo thẻ..." : "AI tạo Flashcard"}
+                {aiBusy === "generate" ? "Đang tạo..." : "Tạo"}
               </button>
 
-              {aiItems && (
+              {aiBusy === "generate" && (
+                <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-line bg-bg/70 px-4 py-6 text-center">
+                  <CharacterLoader mode="writing" indicator="dots" size="sm" />
+                  <p className="text-xs font-semibold text-muted animate-pulse">
+                    AI đang tạo thẻ...
+                  </p>
+                </div>
+              )}
+
+              {aiItems && aiBusy !== "generate" && (
                 <div className="space-y-3 border-t border-line pt-3">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="font-semibold">
