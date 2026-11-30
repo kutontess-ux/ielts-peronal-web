@@ -1467,6 +1467,7 @@ export default function Review() {
           </div>
         )}
         <ReviewOverview
+          isAdmin={isAdmin}
           enrolledCount={enrolledCount}
           totalWords={totalWords}
           dueCount={dueCount}
@@ -1514,11 +1515,15 @@ export default function Review() {
         </h1>
         <p className="mt-2 text-muted">
           {reviewedInSession > 0
-            ? `Bạn đã hoàn thành phiên với ${correctInSession}/${reviewedInSession} lượt đúng. Hôm nay đã ôn ${reviewedToday}/${dailyReviewLimit} từ.`
+            ? isAdmin
+              ? `Bạn đã hoàn thành phiên với ${correctInSession}/${reviewedInSession} lượt đúng. Hôm nay đã ôn ${reviewedToday}/${dailyReviewLimit} từ.`
+              : `Bạn đã hoàn thành phiên với ${correctInSession}/${reviewedInSession} lượt đúng.`
             : enrolledCount === 0
-              ? "Chỉ những từ sai/cần gợi ý khi học Học phần hoặc từ bạn chọn nạp vào SRS mới xuất hiện tại đây."
+              ? "Chỉ những từ sai/cần gợi ý khi học Học phần hoặc từ bạn chọn nạp vào ôn tập mới xuất hiện tại đây."
               : hitDailyLimit
-                ? `Bạn đã hoàn thành ${reviewedToday}/${dailyReviewLimit} từ chỉ tiêu hôm nay. Còn ${totalOverdueCount} từ tồn đọng sẽ được ưu tiên vào ngày mai.`
+                ? isAdmin
+                  ? `Bạn đã hoàn thành ${reviewedToday}/${dailyReviewLimit} từ chỉ tiêu hôm nay. Còn ${totalOverdueCount} từ tồn đọng sẽ được ưu tiên vào ngày mai.`
+                  : "Bạn đã hoàn thành chỉ tiêu ôn tập hôm nay. Hãy quay lại vào ngày mai nhé."
                 : "Hiện tại không có từ nào đến hạn ôn. Hãy học thêm học phần hoặc quay lại sau."}
         </p>
 
@@ -1528,7 +1533,7 @@ export default function Review() {
           </div>
         )}
 
-        {newCardsPaused && newAvailableCount > 0 && (
+        {isAdmin && newCardsPaused && newAvailableCount > 0 && (
           <div className="mt-4 flex items-start gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-left text-xs text-amber-800 dark:text-amber-300">
             <PauseCircle size={15} className="mt-0.5 shrink-0" />
             <span>
@@ -1537,7 +1542,7 @@ export default function Review() {
           </div>
         )}
 
-        {enrolledCount > 0 && (
+        {isAdmin && enrolledCount > 0 && (
           <div className="mt-5 flex flex-wrap justify-center gap-1.5 text-xs">
             <span className="rounded-full bg-slate-500/15 px-2.5 py-1 font-semibold text-slate-700 dark:text-slate-300">
               Mới: {fsrsStageCounts.new}
@@ -1580,7 +1585,7 @@ export default function Review() {
             onClick={backToOverview}
             className="inline-flex items-center gap-1.5 rounded-full bg-line px-5 py-3 text-sm font-bold hover:bg-card-hover"
           >
-            <ArrowLeft size={15} /> Xem tổng quan FSRS
+            <ArrowLeft size={15} /> {isAdmin ? "Xem tổng quan FSRS" : "Quay lại tổng quan"}
           </button>
           <button
             type="button"
@@ -1616,19 +1621,27 @@ export default function Review() {
             onClick={backToOverview}
             className="mb-1.5 inline-flex items-center gap-1.5 text-xs font-bold text-muted transition hover:text-ink"
           >
-            <ArrowLeft size={14} /> Quay lại tổng quan FSRS
+            <ArrowLeft size={14} /> {isAdmin ? "Quay lại tổng quan FSRS" : "Quay lại tổng quan"}
           </button>
           <h1 className="flex items-center gap-2 text-2xl font-bold">
             <Repeat size={24} strokeWidth={1.6} className="text-brand-hover" />{" "}
             {isAdmin ? "Ôn tập FSRS-6 (Active Recall)" : "Ôn tập từ vựng"}
           </h1>
           <p className="mt-0.5 text-sm text-muted">
-            Chỉ tiêu hôm nay: <b className="text-ink">{reviewedToday}/{dailyReviewLimit}</b> · Còn{" "}
-            <b className="text-ink">{dueCount} từ</b>
-            {totalOverdueCount > dailyLimitRemaining && (
-              <span className="ml-2 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
-                Tổng tồn đọng: {totalOverdueCount}
-              </span>
+            {isAdmin ? (
+              <>
+                Chỉ tiêu hôm nay: <b className="text-ink">{reviewedToday}/{dailyReviewLimit}</b> · Còn{" "}
+                <b className="text-ink">{dueCount} từ</b>
+                {totalOverdueCount > dailyLimitRemaining && (
+                  <span className="ml-2 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                    Tổng tồn đọng: {totalOverdueCount}
+                  </span>
+                )}
+              </>
+            ) : (
+              <>
+                Còn <b className="text-ink">{dueCount} từ</b>
+              </>
             )}
           </p>
         </div>

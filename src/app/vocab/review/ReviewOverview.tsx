@@ -6,6 +6,7 @@ import { VoiceSettingsButton } from "@/components/VoiceSettingsModal";
 import type { FsrsStage, FsrsStageCounts } from "@/lib/srs";
 
 type ReviewOverviewProps = {
+  isAdmin?: boolean;
   enrolledCount: number;
   totalWords: number;
   dueCount: number;
@@ -58,6 +59,7 @@ const STAGE_BAR_STYLES: Record<
 const STAGES: FsrsStage[] = ["new", "learning", "review", "mastered"];
 
 export function ReviewOverview({
+  isAdmin = false,
   enrolledCount,
   totalWords,
   dueCount,
@@ -130,7 +132,7 @@ export function ReviewOverview({
               return (
                 <div
                   key={st}
-                  title={`${style.label} (${style.hint}): ${count} từ`}
+                  title={isAdmin ? `${style.label} (${style.hint}): ${count} từ` : `${style.label}: ${count} từ`}
                   className="flex h-full flex-col items-center justify-end"
                 >
                   <span
@@ -161,15 +163,17 @@ export function ReviewOverview({
                 <span className="text-sm font-extrabold text-ink sm:text-base">
                   {STAGE_BAR_STYLES[st].label}
                 </span>
-                <span className="text-[11px] font-medium text-muted">
-                  {STAGE_BAR_STYLES[st].hint}
-                </span>
+                {isAdmin && (
+                  <span className="text-[11px] font-medium text-muted">
+                    {STAGE_BAR_STYLES[st].hint}
+                  </span>
+                )}
               </div>
             ))}
           </div>
         </div>
 
-        {newCardsPaused && newAvailableCount > 0 && (
+        {isAdmin && newCardsPaused && newAvailableCount > 0 && (
           <div className="mt-6 flex w-full max-w-md items-start gap-2.5 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-left text-xs text-amber-800 dark:text-amber-300">
             <PauseCircle size={16} className="mt-0.5 shrink-0" />
             <div>
@@ -178,7 +182,7 @@ export function ReviewOverview({
           </div>
         )}
 
-        {leechCount > 0 && (
+        {isAdmin && leechCount > 0 && (
           <div className="mt-3 flex w-full max-w-md items-center justify-center gap-1.5 rounded-xl bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300">
             <AlertTriangle size={14} /> Có {leechCount} từ hay nhầm (Leech) sẽ hiện gợi ý thêm ví dụ/ghi chú khi ôn.
           </div>
@@ -191,16 +195,20 @@ export function ReviewOverview({
               <p className="text-base font-semibold text-ink sm:text-lg">
                 Đến giờ ôn tập: <b className="font-extrabold">{dueCount} từ</b>
               </p>
-              <p className="mt-1 text-xs text-muted">
-                Ôn lại: <b className="text-ink">{dueReviewCount}</b> · Thẻ mới hôm nay:{" "}
-                <b className="text-ink">{newStudiedToday}/{dailyNewLimit}</b>
-                {allowedNew > 0 ? ` (xả thêm ${Math.min(allowedNew, newAvailableCount)} từ mới)` : ""}
-              </p>
-              {totalOverdueCount > dailyLimitRemaining && (
-                <p className="mt-1 text-xs text-muted">
-                  Hôm nay đã ôn {reviewedToday}/{dailyReviewLimit} từ · Tổng hàng chờ:{" "}
-                  {totalOverdueCount} từ
-                </p>
+              {isAdmin && (
+                <>
+                  <p className="mt-1 text-xs text-muted">
+                    Ôn lại: <b className="text-ink">{dueReviewCount}</b> · Thẻ mới hôm nay:{" "}
+                    <b className="text-ink">{newStudiedToday}/{dailyNewLimit}</b>
+                    {allowedNew > 0 ? ` (xả thêm ${Math.min(allowedNew, newAvailableCount)} từ mới)` : ""}
+                  </p>
+                  {totalOverdueCount > dailyLimitRemaining && (
+                    <p className="mt-1 text-xs text-muted">
+                      Hôm nay đã ôn {reviewedToday}/{dailyReviewLimit} từ · Tổng hàng chờ:{" "}
+                      {totalOverdueCount} từ
+                    </p>
+                  )}
+                </>
               )}
               <button
                 type="button"
@@ -216,9 +224,11 @@ export function ReviewOverview({
               <p className="text-base font-semibold text-ink">
                 Chưa có từ nào trong sổ tay ôn tập
               </p>
-              <p className="mt-1 max-w-sm text-xs text-muted">
-                Hãy học một Học phần hoặc chọn từ trong Kho từ vựng để đưa vào lịch ôn FSRS-6.
-              </p>
+              {isAdmin && (
+                <p className="mt-1 max-w-sm text-xs text-muted">
+                  Hãy học một Học phần hoặc chọn từ trong Kho từ vựng để đưa vào lịch ôn FSRS-6.
+                </p>
+              )}
               <div className="mt-5 flex flex-wrap justify-center gap-2.5">
                 <Link
                   href="/vocab"
@@ -237,11 +247,16 @@ export function ReviewOverview({
           ) : hitDailyLimit ? (
             <>
               <p className="inline-flex items-center gap-1.5 text-base font-bold text-emerald-600 dark:text-emerald-400">
-                <CheckCircle2 size={18} /> Đã đạt chỉ tiêu hôm nay ({reviewedToday}/{dailyReviewLimit} từ)
+                <CheckCircle2 size={18} />{" "}
+                {isAdmin
+                  ? `Đã đạt chỉ tiêu hôm nay (${reviewedToday}/${dailyReviewLimit} từ)`
+                  : "Đã đạt chỉ tiêu hôm nay"}
               </p>
-              <p className="mt-1 max-w-sm text-xs text-muted">
-                Còn {totalOverdueCount} từ tồn đọng sẽ được ưu tiên vào ngày mai. Bạn có thể tăng giới hạn trong Cài đặt nếu muốn ôn thêm.
-              </p>
+              {isAdmin && (
+                <p className="mt-1 max-w-sm text-xs text-muted">
+                  Còn {totalOverdueCount} từ tồn đọng sẽ được ưu tiên vào ngày mai. Bạn có thể tăng giới hạn trong Cài đặt nếu muốn ôn thêm.
+                </p>
+              )}
               <button
                 type="button"
                 onClick={onOpenSettings}
@@ -255,9 +270,11 @@ export function ReviewOverview({
               <p className="inline-flex items-center gap-1.5 text-base font-bold text-emerald-600 dark:text-emerald-400">
                 <CheckCircle2 size={18} /> Tuyệt vời! Hiện không có từ nào đến hạn
               </p>
-              <p className="mt-1 text-xs text-muted">
-                Hôm nay đã ôn {reviewedToday}/{dailyReviewLimit} từ · Thẻ mới đã học: {newStudiedToday}/{dailyNewLimit}.
-              </p>
+              {isAdmin && (
+                <p className="mt-1 text-xs text-muted">
+                  Hôm nay đã ôn {reviewedToday}/{dailyReviewLimit} từ · Thẻ mới đã học: {newStudiedToday}/{dailyNewLimit}.
+                </p>
+              )}
               <div className="mt-5 flex flex-wrap justify-center gap-2.5">
                 {canLearnExtraNew && (
                   <button
@@ -286,7 +303,7 @@ export function ReviewOverview({
             </>
           )}
 
-          {unEnrolledCount > 0 && (
+          {isAdmin && unEnrolledCount > 0 && (
             <Link
               href="/vocab/stats?tab=bank"
               className="mt-5 text-xs font-semibold text-muted underline-offset-4 transition hover:text-ink hover:underline"
