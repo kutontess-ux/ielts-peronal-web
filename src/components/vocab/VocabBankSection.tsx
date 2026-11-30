@@ -16,7 +16,7 @@ import {
 import { CharacterLoader } from "@/components/CharacterLoader";
 import { LEVEL_INFO, levelColor, type Word } from "@/lib/mock";
 import { topicIcon } from "@/lib/icons";
-import { enrollWordsInSrs } from "@/lib/srs";
+import { enrollWordsInSrs, SRS_SOURCE_PRIORITY } from "@/lib/srs";
 import { notifyDueUpdated } from "@/lib/due-events";
 import { setActivityLabel } from "@/lib/activity";
 import ExportButton from "@/components/ExportPanel";
@@ -132,7 +132,9 @@ function ImportPanel({ onSaved }: { onSaved: () => void }) {
     setBusy("enroll");
     setErr("");
     try {
-      const res = await enrollWordsInSrs(existingIds);
+      const res = await enrollWordsInSrs(existingIds, {
+        priority: SRS_SOURCE_PRIORITY.USER,
+      });
       notifyDueUpdated();
       setDone(
         res.enrolled > 0
@@ -394,7 +396,10 @@ export default function VocabBankSection() {
     setEnrollingSelected(true);
     setBankMsg(null);
     try {
-      const res = await enrollWordsInSrs(Array.from(selectedIds));
+      const res = await enrollWordsInSrs(Array.from(selectedIds), {
+        priority: SRS_SOURCE_PRIORITY.USER,
+        candidateWords: words,
+      });
       notifyDueUpdated();
       setSelectedIds(new Set());
       setSelectMode(false);

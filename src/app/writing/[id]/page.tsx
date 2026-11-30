@@ -39,7 +39,7 @@ import {
   Volume2,
   X,
 } from "lucide-react";
-import { enrollWordsInSrs } from "@/lib/srs";
+import { enrollWordsInSrs, SRS_SOURCE_PRIORITY } from "@/lib/srs";
 import { notifyDueUpdated } from "@/lib/due-events";
 import { levelColor } from "@/lib/mock";
 import { speakWord } from "@/lib/tts";
@@ -791,7 +791,7 @@ function WritingStudioInner() {
 
       const wordIds: number[] = Array.isArray(j.wordIds) ? j.wordIds : [];
       if (wordIds.length > 0) {
-        await enrollWordsInSrs(wordIds);
+        await enrollWordsInSrs(wordIds, { priority: SRS_SOURCE_PRIORITY.USER });
         notifyDueUpdated();
       }
 

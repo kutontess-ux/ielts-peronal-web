@@ -32,6 +32,7 @@ import {
   getProgressiveWordHint,
   getVietnameseMeaningHint,
   maskWordInExample,
+  SRS_SOURCE_PRIORITY,
   type VietnameseMeaningMatchResult,
 } from "@/lib/srs";
 import {
@@ -65,6 +66,7 @@ type LearnDraft = {
   phase1PassedIds: number[];
   masteredIds: number[];
   missedIds: number[];
+  hintUsedIds?: number[];
   updatedAt?: number;
 };
 
@@ -75,7 +77,8 @@ function restoreLearnDraft(setId: string, words: Word[]) {
   const hasProgress =
     (draft.masteredIds?.length ?? 0) > 0 ||
     (draft.phase1PassedIds?.length ?? 0) > 0 ||
-    (draft.missedIds?.length ?? 0) > 0;
+    (draft.missedIds?.length ?? 0) > 0 ||
+    (draft.hintUsedIds?.length ?? 0) > 0;
   if (!hasProgress) return null;
 
   const wordMap = new Map(words.map((w) => [w.id, w]));
@@ -99,6 +102,7 @@ function restoreLearnDraft(setId: string, words: Word[]) {
     phase1PassedIds: new Set((draft.phase1PassedIds ?? []).filter((id) => validIds.has(id))),
     masteredIds: new Set((draft.masteredIds ?? []).filter((id) => validIds.has(id))),
     missedIds: new Set((draft.missedIds ?? []).filter((id) => validIds.has(id))),
+    hintUsedIds: new Set((draft.hintUsedIds ?? []).filter((id) => validIds.has(id))),
   };
 }
 
@@ -238,6 +242,9 @@ export default function StudySetLearn({
   const [missedIds, setMissedIds] = useState<Set<number>>(
     () => initialDraft?.missedIds ?? new Set()
   );
+  const [hintUsedIds, setHintUsedIds] = useState<Set<number>>(
+    () => initialDraft?.hintUsedIds ?? new Set()
+  );
 
   const [typed, setTyped] = useState("");
   const [hintLevel, setHintLevel] = useState<0 | 1 | 2 | 3>(0);
@@ -248,10 +255,16 @@ export default function StudySetLearn({
   const [reviewSchedule, setReviewSchedule] = useState<StudySetReviewResult | null>(null);
   const [srsMsg, setSrsMsg] = useState("");
 
+  // Selective SRS checklist modal state (các từ trả lời đúng ngay không dùng gợi ý)
+  const [instantCorrectWords, setInstantCorrectWords] = useState<Word[]>([]);
+  const [enrollModalOpen, setEnrollModalOpen] = useState(false);
+  const [selectedExtraIds, setSelectedExtraIds] = useState<Set<number>>(() => new Set());
+  const [enrollingExtra, setEnrollingExtra] = useState(false);
+  const [extraEnrollDone, setExtraEnrollDone] = useState(false);
+
   const completionRecordedRef = useRef(false);
   const advancingRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const enrolledIdsRef = useRef<Set<number>>(new Set());
 
   const currentItem = queue[0] ?? null;
   const done = queue.length === 0;
@@ -259,7 +272,10 @@ export default function StudySetLearn({
   useEffect(() => {
     if (!draftKey) return;
     const hasProgress =
-      masteredIds.size > 0 || phase1PassedIds.size > 0 || missedIds.size > 0;
+      masteredIds.size > 0 ||
+      phase1PassedIds.size > 0 ||
+      missedIds.size > 0 ||
+      hintUsedIds.size > 0;
     if (done || !hasProgress) {
       clearStudyDraft(draftKey);
       return;
@@ -276,6 +292,7 @@ export default function StudySetLearn({
       phase1PassedIds: Array.from(phase1PassedIds),
       masteredIds: Array.from(masteredIds),
       missedIds: Array.from(missedIds),
+      hintUsedIds: Array.from(hintUsedIds),
       updatedAt: Date.now(),
     });
   }, [
@@ -288,10 +305,20 @@ export default function StudySetLearn({
     phase1PassedIds,
     masteredIds,
     missedIds,
+    hintUsedIds,
   ]);
 
   const speakWord = useCallback((text: string) => {
     speakTts(text);
+  }, []);
+
+  const markHintUsed = useCallback((wordId: number) => {
+    setHintUsedIds((prev) => {
+      if (prev.has(wordId)) return prev;
+      const next = new Set(prev);
+      next.add(wordId);
+      return next;
+    });
   }, []);
 
   const resetSession = useCallback(
@@ -304,14 +331,19 @@ export default function StudySetLearn({
       setPhase1PassedIds(new Set());
       setMasteredIds(new Set());
       setMissedIds(new Set());
+      setHintUsedIds(new Set());
       setTyped("");
       setHintLevel(0);
-    setSoftHintMsg("");
-    setSelfGradeMode(false);
-    setRevealedMeaning(false);
-    setFeedback(null);
+      setSoftHintMsg("");
+      setSelfGradeMode(false);
+      setRevealedMeaning(false);
+      setFeedback(null);
       setReviewSchedule(null);
       setSrsMsg("");
+      setInstantCorrectWords([]);
+      setEnrollModalOpen(false);
+      setSelectedExtraIds(new Set());
+      setExtraEnrollDone(false);
     },
     [draftKey]
   );
@@ -352,7 +384,7 @@ export default function StudySetLearn({
   }, [currentItem, feedback, promptSide, selfGradeMode]);
 
   const handleFinishSession = useCallback(
-    (finalMissedIds: Set<number>) => {
+    (finalMissedIds: Set<number>, finalHintUsedIds: Set<number>) => {
       if (completionRecordedRef.current || sessionWords.length === 0) return;
       completionRecordedRef.current = true;
 
@@ -367,21 +399,63 @@ export default function StudySetLearn({
         setReviewSchedule(result);
       }
 
-      void enrollWordsInSrs(sessionWords.map((w) => w.id))
-        .then((res) => {
-          notifyDueUpdated();
-          setSrsMsg(
-            res.enrolled > 0
-              ? `Đã đồng bộ thêm ${res.enrolled} từ mới vào Ôn tập`
-              : "Các từ đã được đồng bộ với Ôn tập"
-          );
+      // Chỉ tự động nạp những từ đã trả lời SAI hoặc có dùng GỢI Ý
+      const autoEnrollIds = new Set<number>([...finalMissedIds, ...finalHintUsedIds]);
+      const remainingInstant = sessionWords.filter((w) => !autoEnrollIds.has(w.id));
+      setInstantCorrectWords(remainingInstant);
+      setSelectedExtraIds(new Set());
+      setExtraEnrollDone(false);
+
+      if (autoEnrollIds.size > 0) {
+        void enrollWordsInSrs(Array.from(autoEnrollIds), {
+          priority: SRS_SOURCE_PRIORITY.AUTO_WRONG,
+          candidateWords: sessionWords,
         })
-        .catch(() => {
-          // bỏ qua nếu chưa kết nối DB
-        });
+          .then((res) => {
+            notifyDueUpdated();
+            setSrsMsg(
+              `Đã tự động nạp ${autoEnrollIds.size} từ làm sai / dùng gợi ý vào SRS${
+                res.enrolled > 0 ? ` (${res.enrolled} từ mới)` : ""
+              }.`
+            );
+          })
+          .catch(() => {
+            // bỏ qua nếu chưa kết nối DB
+          });
+      } else {
+        setSrsMsg(
+          "Nhớ ngay 100% không cần gợi ý — không tự nạp vào SRS để giữ lịch ôn tinh gọn."
+        );
+      }
+
+      if (remainingInstant.length > 0) {
+        setEnrollModalOpen(true);
+      }
     },
     [sessionWords, setId, title, onCompleted]
   );
+
+  const handleConfirmExtraEnroll = async () => {
+    if (enrollingExtra || selectedExtraIds.size === 0) return;
+    setEnrollingExtra(true);
+    try {
+      const ids = Array.from(selectedExtraIds);
+      const res = await enrollWordsInSrs(ids, {
+        priority: SRS_SOURCE_PRIORITY.USER,
+        candidateWords: instantCorrectWords,
+      });
+      notifyDueUpdated();
+      setExtraEnrollDone(true);
+      setEnrollModalOpen(false);
+      setSrsMsg((prev) =>
+        `${prev ? `${prev} ` : ""}Đã nạp thêm ${ids.length} từ bạn chọn (${res.enrolled} từ mới).`
+      );
+    } catch {
+      // giữ modal nếu lỗi
+    } finally {
+      setEnrollingExtra(false);
+    }
+  };
 
   const submitDirect = useCallback(
     (
@@ -390,12 +464,6 @@ export default function StudySetLearn({
       meaningMatch?: VietnameseMeaningMatchResult
     ) => {
       if (!currentItem || feedback) return;
-      if (!enrolledIdsRef.current.has(currentItem.word.id)) {
-        enrolledIdsRef.current.add(currentItem.word.id);
-        void enrollWordsInSrs([currentItem.word.id])
-          .then(() => notifyDueUpdated())
-          .catch(() => {});
-      }
       advancingRef.current = false;
       setSoftHintMsg("");
       speakWord(currentItem.word.word);
@@ -502,7 +570,7 @@ export default function StudySetLearn({
         });
         setQueue(rest);
         if (rest.length === 0) {
-          handleFinishSession(nextMissedIds);
+          handleFinishSession(nextMissedIds, hintUsedIds);
         }
       }
 
@@ -513,7 +581,7 @@ export default function StudySetLearn({
       setRevealedMeaning(false);
       setFeedback(null);
     },
-    [currentItem, feedback, queue, missedIds, learnMode, handleFinishSession]
+    [currentItem, feedback, queue, missedIds, hintUsedIds, learnMode, handleFinishSession]
   );
 
   const goNext = useCallback(() => {
@@ -592,9 +660,113 @@ export default function StudySetLearn({
     const missedWords = sessionWords.filter((w) => missedIds.has(w.id));
     const knownCount = Math.max(0, totalCount - missedWords.length);
     const pct = totalCount ? Math.round((knownCount / totalCount) * 100) : 100;
+    const allInstantSelected =
+      instantCorrectWords.length > 0 &&
+      instantCorrectWords.every((w) => selectedExtraIds.has(w.id));
 
     return (
       <div className="mx-auto max-w-2xl rounded-3xl border border-line bg-card p-6 text-center sm:p-8 md:p-10">
+        {enrollModalOpen && instantCorrectWords.length > 0 && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 text-left">
+            <div className="flex max-h-[85vh] w-full max-w-lg flex-col rounded-3xl bg-card p-6 shadow-2xl">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-lg font-bold">Nạp thêm từ vào SRS?</h2>
+                  <p className="mt-1 text-xs text-muted">
+                    Các từ sai hoặc cần gợi ý đã được tự động nạp. Những từ bên dưới bạn đã nhớ ngay nên mặc định{" "}
+                    <b className="text-ink">không tick</b> để tránh loãng lịch ôn — hãy chọn nếu vẫn muốn thêm:
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEnrollModalOpen(false)}
+                  className="rounded-lg p-1 text-muted hover:bg-bg hover:text-ink"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="mt-4 flex items-center justify-between text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (allInstantSelected) {
+                      setSelectedExtraIds(new Set());
+                    } else {
+                      setSelectedExtraIds(new Set(instantCorrectWords.map((w) => w.id)));
+                    }
+                  }}
+                  className="font-bold text-brand-hover hover:underline"
+                >
+                  {allInstantSelected ? "Bỏ chọn tất cả" : `Chọn tất cả (${instantCorrectWords.length})`}
+                </button>
+                <span className="text-muted">
+                  Đã chọn <b className="text-ink">{selectedExtraIds.size}</b> / {instantCorrectWords.length}
+                </span>
+              </div>
+
+              <div className="mt-2.5 flex-1 space-y-1.5 overflow-y-auto pr-1">
+                {instantCorrectWords.map((w) => {
+                  const checked = selectedExtraIds.has(w.id);
+                  return (
+                    <label
+                      key={w.id}
+                      className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 transition ${
+                        checked
+                          ? "border-brand bg-brand/10"
+                          : "border-line bg-bg hover:border-brand/50"
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => {
+                            setSelectedExtraIds((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(w.id)) next.delete(w.id);
+                              else next.add(w.id);
+                              return next;
+                            });
+                          }}
+                          className="h-4 w-4 accent-brand"
+                        />
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-bold text-ink">{w.word}</div>
+                          <div className="truncate text-xs text-muted">{w.vi || w.en}</div>
+                        </div>
+                      </div>
+                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${levelColor[w.level]}`}>
+                        {w.level}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+
+              <div className="mt-5 flex flex-wrap justify-end gap-2 border-t border-line pt-4">
+                <button
+                  type="button"
+                  onClick={() => setEnrollModalOpen(false)}
+                  className="rounded-full bg-line px-4 py-2 text-sm font-bold hover:bg-card-hover"
+                >
+                  Bỏ qua
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedExtraIds.size === 0 || enrollingExtra}
+                  onClick={() => void handleConfirmExtraEnroll()}
+                  className="rounded-full bg-brand px-5 py-2 text-sm font-bold text-white hover:bg-brand-hover hover:text-bg disabled:opacity-40"
+                >
+                  {enrollingExtra
+                    ? "Đang nạp..."
+                    : `Nạp ${selectedExtraIds.size} từ vào SRS`}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         <PartyPopper size={54} strokeWidth={1.2} className="mx-auto text-brand-hover" />
         <h1 className="mt-4 text-2xl font-bold sm:text-3xl">Hoàn thành Luyện tập!</h1>
         <p className="mt-1.5 text-sm text-muted">
@@ -609,8 +781,8 @@ export default function StudySetLearn({
         )}
 
         {srsMsg && (
-          <div className="mx-auto mt-2.5 flex w-fit items-center gap-1.5 rounded-full bg-emerald-500/15 px-3.5 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-            <Repeat size={13} /> {srsMsg}
+          <div className="mx-auto mt-2.5 flex w-fit max-w-full flex-wrap items-center justify-center gap-1.5 rounded-2xl bg-emerald-500/15 px-3.5 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+            <Repeat size={13} className="shrink-0" /> {srsMsg}
           </div>
         )}
 
@@ -638,6 +810,15 @@ export default function StudySetLearn({
         </div>
 
         <div className="mt-8 flex flex-wrap justify-center gap-3">
+          {instantCorrectWords.length > 0 && !extraEnrollDone && (
+            <button
+              type="button"
+              onClick={() => setEnrollModalOpen(true)}
+              className="inline-flex items-center gap-2 rounded-full border border-brand/40 bg-brand/15 px-5 py-3 text-sm font-bold text-brand-hover hover:bg-brand/25"
+            >
+              <ListChecks size={16} /> Chọn thêm từ nhớ ngay vào SRS ({instantCorrectWords.length})
+            </button>
+          )}
           {missedWords.length > 0 && (
             <button
               type="button"
@@ -954,9 +1135,10 @@ export default function StudySetLearn({
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    setHintLevel((h) => (h < 3 ? ((h + 1) as 0 | 1 | 2 | 3) : 0))
-                  }
+                  onClick={() => {
+                    markHintUsed(card.id);
+                    setHintLevel((h) => (h < 3 ? ((h + 1) as 0 | 1 | 2 | 3) : 0));
+                  }}
                   className="inline-flex items-center gap-1.5 rounded-full bg-bg px-4 py-2.5 text-sm font-semibold text-muted hover:text-ink"
                 >
                   <Lightbulb size={15} />
@@ -1000,9 +1182,10 @@ export default function StudySetLearn({
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    setHintLevel((h) => (h < 3 ? ((h + 1) as 0 | 1 | 2 | 3) : 0))
-                  }
+                  onClick={() => {
+                    markHintUsed(card.id);
+                    setHintLevel((h) => (h < 3 ? ((h + 1) as 0 | 1 | 2 | 3) : 0));
+                  }}
                   className="inline-flex items-center gap-1.5 rounded-full bg-bg px-4 py-2.5 text-sm font-semibold text-muted hover:text-ink"
                 >
                   <Lightbulb size={15} />

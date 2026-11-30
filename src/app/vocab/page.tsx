@@ -8,7 +8,7 @@ import {
   ArrowLeft, BarChart3, Bell, BookMarked, Bot, CalendarClock, Check, CheckCircle2, ChevronDown, ChevronUp, Clock, Folder, FolderInput, FolderOpen, FolderPlus, Layers, ListChecks, Loader2, MoreVertical, Pencil, PenLine, Plus, Repeat, Search, Settings2, Sparkles, Trash2, X,
 } from "lucide-react";
 import { levelColor, type Word } from "@/lib/mock";
-import { enrollWordsInSrs } from "@/lib/srs";
+import { enrollWordsInSrs, SRS_SOURCE_PRIORITY } from "@/lib/srs";
 import { notifyDueUpdated } from "@/lib/due-events";
 import { setActivityLabel } from "@/lib/activity";
 import { useMe } from "@/lib/use-me";
@@ -1630,7 +1630,10 @@ function VocabLearnContent() {
     setEnrollingId(set.id);
     setSrsBanner(null);
     try {
-      const res = await enrollWordsInSrs(setWords.map((w) => w.id));
+      const res = await enrollWordsInSrs(
+        setWords.map((w) => w.id),
+        { priority: SRS_SOURCE_PRIORITY.USER, candidateWords: setWords }
+      );
       notifyDueUpdated();
       await reloadWords();
       setSrsBanner({

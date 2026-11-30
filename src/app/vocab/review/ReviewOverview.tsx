@@ -1,72 +1,87 @@
 "use client";
 
 import Link from "next/link";
-import { BarChart3, BookOpen, CheckCircle2, Settings2 } from "lucide-react";
+import { AlertTriangle, BarChart3, BookOpen, CheckCircle2, PauseCircle, PlusCircle, Settings2 } from "lucide-react";
 import { VoiceSettingsButton } from "@/components/VoiceSettingsModal";
-import { LEITNER_INTERVAL_DAYS, type LeitnerLevel } from "@/lib/srs";
+import type { FsrsStage, FsrsStageCounts } from "@/lib/srs";
 
 type ReviewOverviewProps = {
   enrolledCount: number;
   totalWords: number;
   dueCount: number;
+  dueReviewCount: number;
+  newAvailableCount: number;
+  allowedNew: number;
+  newStudiedToday: number;
+  dailyNewLimit: number;
+  newCardsPaused: boolean;
+  canLearnExtraNew: boolean;
+  leechCount: number;
   totalOverdueCount: number;
   reviewedToday: number;
   dailyReviewLimit: number;
   dailyLimitRemaining: number;
-  levelCounts: Record<LeitnerLevel, number>;
+  fsrsStageCounts: FsrsStageCounts;
   startingSession: boolean;
+  loadingExtraNew: boolean;
   onStartSession: () => void;
+  onLearnExtraNew: () => void;
   onOpenSettings: () => void;
 };
 
-const LEVEL_BAR_STYLES: Record<
-  LeitnerLevel,
-  { bar: string; text: string; hint: string }
+const STAGE_BAR_STYLES: Record<
+  FsrsStage,
+  { label: string; hint: string; bar: string }
 > = {
-  1: {
+  new: {
+    label: "Mới",
+    hint: "Chưa học",
+    bar: "bg-slate-400",
+  },
+  learning: {
+    label: "Đang học",
+    hint: "Bước 10m / quên",
     bar: "bg-rose-500",
-    text: "text-rose-600 dark:text-rose-400",
-    hint: `${LEITNER_INTERVAL_DAYS[1]} ngày`,
   },
-  2: {
+  review: {
+    label: "Củng cố",
+    hint: "S < 21 ngày",
     bar: "bg-amber-400",
-    text: "text-amber-600 dark:text-amber-300",
-    hint: `${LEITNER_INTERVAL_DAYS[2]} ngày`,
   },
-  3: {
-    bar: "bg-sky-400",
-    text: "text-sky-600 dark:text-sky-300",
-    hint: `${LEITNER_INTERVAL_DAYS[3]} ngày`,
-  },
-  4: {
-    bar: "bg-indigo-500",
-    text: "text-indigo-600 dark:text-indigo-300",
-    hint: `${LEITNER_INTERVAL_DAYS[4]} ngày`,
-  },
-  5: {
+  mastered: {
+    label: "Thành thạo",
+    hint: "S ≥ 21 ngày",
     bar: "bg-emerald-500",
-    text: "text-emerald-600 dark:text-emerald-300",
-    hint: `${LEITNER_INTERVAL_DAYS[5]}+ ngày`,
   },
 };
 
-const LEVELS: LeitnerLevel[] = [1, 2, 3, 4, 5];
+const STAGES: FsrsStage[] = ["new", "learning", "review", "mastered"];
 
 export function ReviewOverview({
   enrolledCount,
   totalWords,
   dueCount,
+  dueReviewCount,
+  newAvailableCount,
+  allowedNew,
+  newStudiedToday,
+  dailyNewLimit,
+  newCardsPaused,
+  canLearnExtraNew,
+  leechCount,
   totalOverdueCount,
   reviewedToday,
   dailyReviewLimit,
   dailyLimitRemaining,
-  levelCounts,
+  fsrsStageCounts,
   startingSession,
+  loadingExtraNew,
   onStartSession,
+  onLearnExtraNew,
   onOpenSettings,
 }: ReviewOverviewProps) {
-  const maxCount = Math.max(1, ...LEVELS.map((lv) => levelCounts[lv] ?? 0));
-  const hitDailyLimit = dailyLimitRemaining === 0 && totalOverdueCount > 0;
+  const maxCount = Math.max(1, ...STAGES.map((st) => fsrsStageCounts[st] ?? 0));
+  const hitDailyLimit = dailyLimitRemaining === 0 && totalOverdueCount > 0 && dueCount === 0;
   const unEnrolledCount = Math.max(0, totalWords - enrolledCount);
 
   return (
@@ -91,7 +106,7 @@ export function ReviewOverview({
         </div>
       </div>
 
-      {/* Khung tổng quan chính theo phong cách MochiVocab */}
+      {/* Khung tổng quan chính */}
       <div className="flex flex-col items-center rounded-3xl bg-card px-5 py-8 shadow-xl shadow-slate-900/5 dark:shadow-black/30 sm:px-10 sm:py-10">
         {/* Pill tổng số từ trong sổ tay */}
         <div className="inline-flex items-center gap-3 rounded-full bg-bg/90 py-1.5 pl-1.5 pr-5 shadow-sm shadow-slate-900/5 dark:shadow-black/25">
@@ -103,19 +118,19 @@ export function ReviewOverview({
           </span>
         </div>
 
-        {/* Biểu đồ 5 cột Level 1–5 */}
+        {/* Biểu đồ 4 cột trạng thái FSRS-6 */}
         <div className="mt-10 w-full max-w-md">
-          <div className="grid h-56 grid-cols-5 items-end gap-3 px-2 sm:h-64 sm:gap-5">
-            {LEVELS.map((lv) => {
-              const count = levelCounts[lv] ?? 0;
+          <div className="grid h-56 grid-cols-4 items-end gap-3 px-2 sm:h-64 sm:gap-6">
+            {STAGES.map((st) => {
+              const count = fsrsStageCounts[st] ?? 0;
               const ratio = count / maxCount;
               const barHeightPx = count > 0 ? Math.max(26, Math.round(ratio * 192)) : 0;
-              const style = LEVEL_BAR_STYLES[lv];
+              const style = STAGE_BAR_STYLES[st];
 
               return (
                 <div
-                  key={lv}
-                  title={`Level ${lv} · Chu kỳ ${style.hint}: ${count} từ`}
+                  key={st}
+                  title={`${style.label} (${style.hint}): ${count} từ`}
                   className="flex h-full flex-col items-center justify-end"
                 >
                   <span
@@ -127,7 +142,7 @@ export function ReviewOverview({
                   </span>
                   {count > 0 && (
                     <div
-                      className={`w-full max-w-[54px] rounded-t-2xl transition-all duration-500 ease-out sm:rounded-t-[20px] ${style.bar}`}
+                      className={`w-full max-w-[60px] rounded-t-2xl transition-all duration-500 ease-out sm:rounded-t-[20px] ${style.bar}`}
                       style={{ height: `${barHeightPx}px` }}
                     />
                   )}
@@ -139,29 +154,51 @@ export function ReviewOverview({
           {/* Đường trục ngang */}
           <div className="h-1.5 w-full rounded-full bg-line" />
 
-          {/* Nhãn Level 1 - 5 */}
-          <div className="mt-2.5 grid grid-cols-5 gap-3 px-2 text-center sm:gap-5">
-            {LEVELS.map((lv) => (
-              <div key={lv} className="flex flex-col items-center">
-                <span className="text-base font-extrabold text-ink sm:text-lg">{lv}</span>
+          {/* Nhãn 4 giai đoạn FSRS */}
+          <div className="mt-2.5 grid grid-cols-4 gap-3 px-2 text-center sm:gap-6">
+            {STAGES.map((st) => (
+              <div key={st} className="flex flex-col items-center">
+                <span className="text-sm font-extrabold text-ink sm:text-base">
+                  {STAGE_BAR_STYLES[st].label}
+                </span>
                 <span className="text-[11px] font-medium text-muted">
-                  {LEVEL_BAR_STYLES[lv].hint}
+                  {STAGE_BAR_STYLES[st].hint}
                 </span>
               </div>
             ))}
           </div>
         </div>
 
+        {newCardsPaused && newAvailableCount > 0 && (
+          <div className="mt-6 flex w-full max-w-md items-start gap-2.5 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-left text-xs text-amber-800 dark:text-amber-300">
+            <PauseCircle size={16} className="mt-0.5 shrink-0" />
+            <div>
+              <span className="font-bold">Đang ưu tiên dọn nợ ôn tập:</span> Còn {dueReviewCount} thẻ cũ đến hạn (đạt ngưỡng {dailyReviewLimit}/ngày), hệ thống tạm dừng xả {newAvailableCount} thẻ mới để tránh quá tải.
+            </div>
+          </div>
+        )}
+
+        {leechCount > 0 && (
+          <div className="mt-3 flex w-full max-w-md items-center justify-center gap-1.5 rounded-xl bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300">
+            <AlertTriangle size={14} /> Có {leechCount} từ hay nhầm (Leech) sẽ hiện gợi ý thêm ví dụ/ghi chú khi ôn.
+          </div>
+        )}
+
         {/* Trạng thái đến giờ ôn & Nút CTA */}
-        <div className="mt-10 flex flex-col items-center text-center">
+        <div className="mt-8 flex flex-col items-center text-center">
           {dueCount > 0 ? (
             <>
               <p className="text-base font-semibold text-ink sm:text-lg">
                 Đến giờ ôn tập: <b className="font-extrabold">{dueCount} từ</b>
               </p>
+              <p className="mt-1 text-xs text-muted">
+                Ôn lại: <b className="text-ink">{dueReviewCount}</b> · Thẻ mới hôm nay:{" "}
+                <b className="text-ink">{newStudiedToday}/{dailyNewLimit}</b>
+                {allowedNew > 0 ? ` (xả thêm ${Math.min(allowedNew, newAvailableCount)} từ mới)` : ""}
+              </p>
               {totalOverdueCount > dailyLimitRemaining && (
                 <p className="mt-1 text-xs text-muted">
-                  Hôm nay đã ôn {reviewedToday}/{dailyReviewLimit} từ · Tổng tồn đọng:{" "}
+                  Hôm nay đã ôn {reviewedToday}/{dailyReviewLimit} từ · Tổng hàng chờ:{" "}
                   {totalOverdueCount} từ
                 </p>
               )}
@@ -180,7 +217,7 @@ export function ReviewOverview({
                 Chưa có từ nào trong sổ tay ôn tập
               </p>
               <p className="mt-1 max-w-sm text-xs text-muted">
-                Hãy học một Học phần hoặc chọn từ trong Kho từ vựng để đưa vào 5 cấp độ ôn tập.
+                Hãy học một Học phần hoặc chọn từ trong Kho từ vựng để đưa vào lịch ôn FSRS-6.
               </p>
               <div className="mt-5 flex flex-wrap justify-center gap-2.5">
                 <Link
@@ -219,14 +256,25 @@ export function ReviewOverview({
                 <CheckCircle2 size={18} /> Tuyệt vời! Hiện không có từ nào đến hạn
               </p>
               <p className="mt-1 text-xs text-muted">
-                Hôm nay bạn đã ôn {reviewedToday}/{dailyReviewLimit} từ. Hãy học thêm từ mới hoặc quay lại sau.
+                Hôm nay đã ôn {reviewedToday}/{dailyReviewLimit} từ · Thẻ mới đã học: {newStudiedToday}/{dailyNewLimit}.
               </p>
               <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+                {canLearnExtraNew && (
+                  <button
+                    type="button"
+                    disabled={loadingExtraNew}
+                    onClick={onLearnExtraNew}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#28b828] px-6 py-2.5 text-sm font-extrabold text-white shadow-[0_4px_0_#1a841a] transition-all hover:bg-[#24aa24] disabled:opacity-60"
+                  >
+                    <PlusCircle size={16} />
+                    {loadingExtraNew ? "Đang tải..." : "Học thêm (+5 từ)"}
+                  </button>
+                )}
                 <Link
                   href="/vocab"
                   className="rounded-full bg-brand px-6 py-2.5 text-sm font-bold text-white transition hover:bg-brand-hover hover:text-bg"
                 >
-                  Học thêm từ mới
+                  Học theo Học phần
                 </Link>
                 <Link
                   href="/vocab/stats?tab=bank"

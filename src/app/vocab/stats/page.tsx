@@ -19,10 +19,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { levelColor, type Word } from "@/lib/mock";
-import {
-  LEITNER_INTERVAL_DAYS,
-  type LeitnerLevel,
-} from "@/lib/srs";
+import type { FsrsStage, FsrsStageCounts } from "@/lib/srs";
 import { speakWord } from "@/lib/tts";
 import {
   getVnTodayKey,
@@ -39,51 +36,45 @@ type StatsPayload = {
   reviewedEverCount: number;
   totalWords: number;
   masteredCount: number;
-  levelCounts: Record<LeitnerLevel, number>;
+  stageCounts: FsrsStageCounts;
+  leechCount: number;
   dueNowCount: number;
   dueSoonCount: number;
   atRiskWords: AtRiskWord[];
 };
 
-const LEVEL_META: {
-  level: LeitnerLevel;
+const STAGE_META: {
+  stage: FsrsStage;
   title: string;
-  interval: string;
+  hint: string;
   barCls: string;
   badgeCls: string;
 }[] = [
   {
-    level: 1,
-    title: "Level 1",
-    interval: `${LEITNER_INTERVAL_DAYS[1]} ngày`,
+    stage: "new",
+    title: "Thẻ mới (New)",
+    hint: "Chưa học lần đầu",
+    barCls: "bg-slate-400",
+    badgeCls: "bg-slate-500/15 text-slate-700 dark:text-slate-300",
+  },
+  {
+    stage: "learning",
+    title: "Đang học / Ôn lại",
+    hint: "Bước ngắn 10m hoặc mới quên",
     barCls: "bg-rose-500",
     badgeCls: "bg-rose-500/15 text-rose-700 dark:text-rose-300",
   },
   {
-    level: 2,
-    title: "Level 2",
-    interval: `${LEITNER_INTERVAL_DAYS[2]} ngày`,
-    barCls: "bg-orange-500",
-    badgeCls: "bg-orange-500/15 text-orange-700 dark:text-orange-300",
-  },
-  {
-    level: 3,
-    title: "Level 3",
-    interval: `${LEITNER_INTERVAL_DAYS[3]} ngày`,
+    stage: "review",
+    title: "Củng cố (Review)",
+    hint: "Stability < 21 ngày",
     barCls: "bg-amber-500",
     badgeCls: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
   },
   {
-    level: 4,
-    title: "Level 4",
-    interval: `${LEITNER_INTERVAL_DAYS[4]} ngày`,
-    barCls: "bg-sky-500",
-    badgeCls: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
-  },
-  {
-    level: 5,
-    title: "Level 5",
-    interval: `${LEITNER_INTERVAL_DAYS[5]}+ ngày`,
+    stage: "mastered",
+    title: "Thành thạo (Mastered)",
+    hint: "Stability ≥ 21 ngày",
     barCls: "bg-emerald-500",
     badgeCls: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
   },
@@ -187,7 +178,7 @@ function VocabStatsInner() {
           </h1>
           <p className="text-sm text-muted">
             {isAdmin
-              ? "Theo dõi tiến độ ôn tập hôm nay, phân bố Level 1–5 và quản lý kho từ vựng cá nhân."
+              ? "Theo dõi tiến độ ôn tập FSRS-6 hôm nay, độ bền trí nhớ và quản lý kho từ vựng cá nhân."
               : "Theo dõi tiến độ ôn tập hôm nay, các từ cần chú ý và quản lý kho từ vựng cá nhân."}
           </p>
         </div>
@@ -292,7 +283,7 @@ function VocabStatsInner() {
 
                 <div className="rounded-2xl border border-line/60 bg-card p-5">
                   <div className="flex items-center justify-between text-xs font-semibold text-muted">
-                    <span>{isAdmin ? "Thành thạo (Level 5)" : "Từ đã thành thạo"}</span>
+                    <span>{isAdmin ? "Thành thạo (S ≥ 21d)" : "Từ đã thành thạo"}</span>
                     <Trophy size={16} className="text-emerald-500" />
                   </div>
                   <div className="mt-2 text-2xl font-bold text-emerald-600 dark:text-emerald-300">
@@ -302,40 +293,41 @@ function VocabStatsInner() {
                     {data.enrolledCount > 0
                       ? `${Math.round((data.masteredCount / data.enrolledCount) * 100)}% số từ đang học`
                       : "Chưa có từ nào trong lộ trình"}
+                    {data.leechCount > 0 ? ` · ${data.leechCount} từ hay nhầm` : ""}
                   </div>
                 </div>
               </section>
 
-              {/* Phân bố Leitner Level 1 - 5 (chỉ Admin xem) */}
+              {/* Phân bố 4 trạng thái FSRS-6 (chỉ Admin xem chi tiết tham số) */}
               {isAdmin && (
                 <section className="rounded-3xl border border-line bg-card p-5 sm:p-6">
                   <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h2 className="text-lg font-bold">Phân bố Level 1 – 5 (Leitner)</h2>
+                      <h2 className="text-lg font-bold">Phân bố trí nhớ FSRS-6</h2>
                       <p className="text-xs text-muted">
-                        Trả lời đúng sẽ lên Level và giãn lịch ôn; trả lời sai sẽ quay về Level 1.
+                        FSRS tính độ bền trí nhớ (Stability) và xác suất nhớ (Retrievability) để ưu tiên cứu các từ sắp quên nhất.
                       </p>
                     </div>
                     <span className="rounded-full bg-bg px-3 py-1 text-xs font-bold text-muted">
-                      Tổng đang học: {data.enrolledCount} từ
+                      Tổng đang theo dõi: {data.enrolledCount} từ
                     </span>
                   </div>
 
                   <div className="space-y-3">
-                    {LEVEL_META.map((m) => {
-                      const count = data.levelCounts[m.level] ?? 0;
+                    {STAGE_META.map((m) => {
+                      const count = data.stageCounts?.[m.stage] ?? 0;
                       const pct =
                         data.enrolledCount > 0
                           ? Math.round((count / data.enrolledCount) * 100)
                           : 0;
                       return (
-                        <div key={m.level} className="space-y-1.5">
+                        <div key={m.stage} className="space-y-1.5">
                           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                             <div className="flex items-center gap-2">
                               <span className={`rounded-full px-2.5 py-0.5 font-bold ${m.badgeCls}`}>
                                 {m.title}
                               </span>
-                              <span className="text-muted">Chu kỳ {m.interval}</span>
+                              <span className="text-muted">{m.hint}</span>
                             </div>
                             <div className="font-bold text-ink">
                               {count} từ <span className="font-normal text-muted">({pct}%)</span>
@@ -400,9 +392,8 @@ function VocabStatsInner() {
                 ) : (
                   <div className="space-y-2">
                     {filteredRiskWords.map((w) => {
-                      const lvBadge =
-                        LEVEL_META.find((m) => m.level === w.level_srs)?.badgeCls ??
-                        "bg-bg text-muted";
+                      const stageBadge =
+                        STAGE_META.find((m) => m.stage === w.stage) ?? STAGE_META[0];
                       const memberRiskLabel =
                         w.risk === "overdue"
                           ? "Cần ôn ngay"
@@ -429,8 +420,13 @@ function VocabStatsInner() {
                                 {w.level}
                               </span>
                               {isAdmin && (
-                                <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${lvBadge}`}>
-                                  Lv.{w.level_srs}
+                                <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${stageBadge.badgeCls}`}>
+                                  S={w.stability.toFixed(1)}d · R={Math.round(w.retrievability * 100)}%
+                                </span>
+                              )}
+                              {w.is_leech && (
+                                <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                                  Hay nhầm (Leech)
                                 </span>
                               )}
                               {w.lapses > 0 && (

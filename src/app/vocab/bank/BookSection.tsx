@@ -19,7 +19,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { levelColor, type Word } from "@/lib/mock";
-import { enrollWordsInSrs } from "@/lib/srs";
+import { enrollWordsInSrs, SRS_SOURCE_PRIORITY } from "@/lib/srs";
 import { notifyDueUpdated } from "@/lib/due-events";
 import { setActivityLabel } from "@/lib/activity";
 import ExportButton from "@/components/ExportPanel";
@@ -549,7 +549,10 @@ export default function BookSection({
     setErr("");
     setMsg("");
     try {
-      const res = await enrollWordsInSrs(bookFiltered.map((w) => w.id));
+      const res = await enrollWordsInSrs(
+        bookFiltered.map((w) => w.id),
+        { priority: SRS_SOURCE_PRIORITY.USER, candidateWords: bookFiltered }
+      );
       await onReload();
       notifyDueUpdated();
       setMsg(

@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/supabase-server";
 import {
+  clampSettingInt,
+  clampUserSettings,
   DEFAULT_FULL_USER_SETTINGS,
   DEFAULT_NOTIFICATION_SETTINGS,
   DEFAULT_USER_SETTINGS,
+  USER_SETTINGS_LIMITS,
   type FullUserSettings,
 } from "@/lib/srs";
 import type { supabaseAdmin } from "@/lib/supabase";
@@ -11,12 +14,6 @@ import type { supabaseAdmin } from "@/lib/supabase";
 const FULL_SELECT =
   "daily_review_limit,daily_new_limit,session_size,notify_daily_vocab,notify_review_due,notify_writing_streak,notify_morning,notify_evening";
 const BASE_SELECT = "daily_review_limit,daily_new_limit,session_size";
-
-function clampInt(val: unknown, min: number, max: number, fallback: number): number {
-  const n = Math.round(Number(val));
-  if (!Number.isFinite(n)) return fallback;
-  return Math.min(max, Math.max(min, n));
-}
 
 function toBool(val: unknown, fallback: boolean): boolean {
   return typeof val === "boolean" ? val : fallback;
@@ -34,12 +31,11 @@ async function readFullSettings(
 
   if (!fullRes.error) {
     const d = fullRes.data;
+    const clamped = clampUserSettings(d);
     return {
       hasNotifCols: true,
       settings: {
-        daily_review_limit: d?.daily_review_limit ?? DEFAULT_USER_SETTINGS.daily_review_limit,
-        daily_new_limit: d?.daily_new_limit ?? DEFAULT_USER_SETTINGS.daily_new_limit,
-        session_size: d?.session_size ?? DEFAULT_USER_SETTINGS.session_size,
+        ...clamped,
         notify_daily_vocab: d?.notify_daily_vocab ?? DEFAULT_NOTIFICATION_SETTINGS.notify_daily_vocab,
         notify_review_due: d?.notify_review_due ?? DEFAULT_NOTIFICATION_SETTINGS.notify_review_due,
         notify_writing_streak:
@@ -65,9 +61,7 @@ async function readFullSettings(
     hasNotifCols: false,
     settings: {
       ...DEFAULT_NOTIFICATION_SETTINGS,
-      daily_review_limit: baseRes.data.daily_review_limit ?? DEFAULT_USER_SETTINGS.daily_review_limit,
-      daily_new_limit: baseRes.data.daily_new_limit ?? DEFAULT_USER_SETTINGS.daily_new_limit,
-      session_size: baseRes.data.session_size ?? DEFAULT_USER_SETTINGS.session_size,
+      ...clampUserSettings(baseRes.data),
     },
   };
 }
@@ -97,15 +91,30 @@ export async function PUT(req: Request) {
     const nextSettings: FullUserSettings = {
       daily_review_limit:
         body.daily_review_limit !== undefined
-          ? clampInt(body.daily_review_limit, 5, 500, cur.daily_review_limit)
+          ? clampSettingInt(
+              body.daily_review_limit,
+              USER_SETTINGS_LIMITS.daily_review_limit.min,
+              USER_SETTINGS_LIMITS.daily_review_limit.max,
+              cur.daily_review_limit ?? DEFAULT_USER_SETTINGS.daily_review_limit
+            )
           : cur.daily_review_limit,
       daily_new_limit:
         body.daily_new_limit !== undefined
-          ? clampInt(body.daily_new_limit, 0, 200, cur.daily_new_limit)
+          ? clampSettingInt(
+              body.daily_new_limit,
+              USER_SETTINGS_LIMITS.daily_new_limit.min,
+              USER_SETTINGS_LIMITS.daily_new_limit.max,
+              cur.daily_new_limit ?? DEFAULT_USER_SETTINGS.daily_new_limit
+            )
           : cur.daily_new_limit,
       session_size:
         body.session_size !== undefined
-          ? clampInt(body.session_size, 5, 50, cur.session_size)
+          ? clampSettingInt(
+              body.session_size,
+              USER_SETTINGS_LIMITS.session_size.min,
+              USER_SETTINGS_LIMITS.session_size.max,
+              cur.session_size ?? DEFAULT_USER_SETTINGS.session_size
+            )
           : cur.session_size,
       notify_daily_vocab: toBool(body.notify_daily_vocab, cur.notify_daily_vocab),
       notify_review_due: toBool(body.notify_review_due, cur.notify_review_due),

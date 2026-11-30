@@ -7,7 +7,7 @@ import {
   Pause, Play, Repeat, RotateCcw, Shuffle, Sparkles, Star, Undo2, Volume2, X,
 } from "lucide-react";
 import { levelColor, type Word } from "@/lib/mock";
-import { enrollWordsInSrs } from "@/lib/srs";
+import { enrollWordsInSrs, SRS_SOURCE_PRIORITY } from "@/lib/srs";
 import { notifyDueUpdated } from "@/lib/due-events";
 import { recordStudySetSession, type StudySetReviewResult } from "@/lib/study-sets";
 import { clearStudyDraft, loadStudyDraft, saveStudyDraft } from "@/lib/study-drafts";
@@ -145,7 +145,10 @@ export default function Flashcards({
   const syncDeckToSrs = useCallback(async (wordList: Word[]) => {
     try {
       const ids = wordList.map((w) => w.id);
-      const res = await enrollWordsInSrs(ids);
+      const res = await enrollWordsInSrs(ids, {
+        priority: SRS_SOURCE_PRIORITY.USER,
+        candidateWords: wordList,
+      });
       notifyDueUpdated();
       setSrsMsg(
         res.enrolled > 0
@@ -164,7 +167,10 @@ export default function Flashcards({
       if (!card) return;
       if (!enrolledIdsRef.current.has(card.id)) {
         enrolledIdsRef.current.add(card.id);
-        void enrollWordsInSrs([card.id])
+        void enrollWordsInSrs([card.id], {
+          priority: SRS_SOURCE_PRIORITY.USER,
+          candidateWords: [card],
+        })
           .then(() => notifyDueUpdated())
           .catch(() => {});
       }

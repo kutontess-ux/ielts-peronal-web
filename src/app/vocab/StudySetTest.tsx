@@ -7,6 +7,7 @@ import {
   Check,
   CheckCircle2,
   ClipboardCheck,
+  ListChecks,
   Repeat,
   RotateCcw,
   Settings2,
@@ -22,6 +23,7 @@ import {
   checkRecallSoftMatch,
   checkVietnameseMeaningMatch,
   enrollWordsInSrs,
+  SRS_SOURCE_PRIORITY,
 } from "@/lib/srs";
 import {
   recordStudySetSession,
@@ -462,6 +464,11 @@ export default function StudySetTest({
     null
   );
   const [srsMsg, setSrsMsg] = useState("");
+  const [correctOnlyWords, setCorrectOnlyWords] = useState<Word[]>([]);
+  const [enrollModalOpen, setEnrollModalOpen] = useState(false);
+  const [selectedExtraIds, setSelectedExtraIds] = useState<Set<number>>(() => new Set());
+  const [enrollingExtra, setEnrollingExtra] = useState(false);
+  const [extraEnrollDone, setExtraEnrollDone] = useState(false);
   const submittedRef = useRef(false);
 
   const startTest = useCallback(
@@ -504,6 +511,10 @@ export default function StudySetTest({
       setGradedItems(null);
       setReviewSchedule(null);
       setSrsMsg("");
+      setCorrectOnlyWords([]);
+      setEnrollModalOpen(false);
+      setSelectedExtraIds(new Set());
+      setExtraEnrollDone(false);
       setHasStarted(true);
       setSetupOpen(false);
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -721,20 +732,69 @@ export default function StudySetTest({
       setReviewSchedule(scheduleRes);
     }
 
-    void enrollWordsInSrs(testWords.map((w) => w.id))
-      .then((res) => {
-        notifyDueUpdated();
-        setSrsMsg(
-          res.enrolled > 0
-            ? `Đã đồng bộ thêm ${res.enrolled} từ mới vào Ôn tập`
-            : "Các từ đã được đồng bộ với Ôn tập"
-        );
+    const wrongWordIdSet = new Set(
+      results.filter((r) => !r.isCorrect).map((r) => r.word.id)
+    );
+    const correctOnly = Array.from(
+      new Map(
+        results
+          .filter((r) => !wrongWordIdSet.has(r.word.id))
+          .map((r) => [r.word.id, r.word])
+      ).values()
+    );
+    setCorrectOnlyWords(correctOnly);
+    setSelectedExtraIds(new Set());
+    setExtraEnrollDone(false);
+
+    if (wrongWordIdSet.size > 0) {
+      void enrollWordsInSrs(Array.from(wrongWordIdSet), {
+        priority: SRS_SOURCE_PRIORITY.AUTO_WRONG,
+        candidateWords: results.map((r) => r.word),
       })
-      .catch(() => {
-        // bỏ qua nếu chưa kết nối DB
-      });
+        .then((res) => {
+          notifyDueUpdated();
+          setSrsMsg(
+            `Đã tự động nạp ${wrongWordIdSet.size} từ trả lời sai vào SRS${
+              res.enrolled > 0 ? ` (${res.enrolled} từ mới)` : ""
+            }.`
+          );
+        })
+        .catch(() => {
+          // bỏ qua nếu chưa kết nối DB
+        });
+    } else {
+      setSrsMsg(
+        "Bạn làm đúng 100% — không tự nạp vào SRS để giữ lịch ôn tinh gọn."
+      );
+    }
+
+    if (correctOnly.length > 0) {
+      setEnrollModalOpen(true);
+    }
 
     window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleConfirmExtraEnroll = async () => {
+    if (enrollingExtra || selectedExtraIds.size === 0) return;
+    setEnrollingExtra(true);
+    try {
+      const ids = Array.from(selectedExtraIds);
+      const res = await enrollWordsInSrs(ids, {
+        priority: SRS_SOURCE_PRIORITY.USER,
+        candidateWords: correctOnlyWords,
+      });
+      notifyDueUpdated();
+      setExtraEnrollDone(true);
+      setEnrollModalOpen(false);
+      setSrsMsg((prev) =>
+        `${prev ? `${prev} ` : ""}Đã nạp thêm ${ids.length} từ bạn chọn (${res.enrolled} từ mới).`
+      );
+    } catch {
+      // giữ modal nếu lỗi
+    } finally {
+      setEnrollingExtra(false);
+    }
   };
 
   const overrideWrittenAsCorrect = (itemId: string) => {
@@ -931,9 +991,119 @@ export default function StudySetTest({
       new Map(wrongItems.map((w) => [w.word.id, w.word])).values()
     );
 
+    const allCorrectSelected =
+      correctOnlyWords.length > 0 &&
+      correctOnlyWords.every((w) => selectedExtraIds.has(w.id));
+
     return (
       <div className="mx-auto max-w-3xl space-y-6">
         {setupModal}
+
+        {enrollModalOpen && correctOnlyWords.length > 0 && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+            <div className="flex max-h-[85vh] w-full max-w-lg flex-col rounded-3xl bg-card p-6 shadow-2xl">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-lg font-bold">Nạp thêm từ làm đúng vào SRS?</h2>
+                  <p className="mt-1 text-xs text-muted">
+                    Các từ trả lời sai đã được tự động nạp vào lịch ôn. Những từ dưới đây bạn đã làm đúng nên mặc định{" "}
+                    <b className="text-ink">không tick</b> để tránh loãng lịch ôn — hãy chọn nếu vẫn muốn thêm:
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEnrollModalOpen(false)}
+                  className="rounded-lg p-1 text-muted hover:bg-bg hover:text-ink"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="mt-4 flex items-center justify-between text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (allCorrectSelected) {
+                      setSelectedExtraIds(new Set());
+                    } else {
+                      setSelectedExtraIds(new Set(correctOnlyWords.map((w) => w.id)));
+                    }
+                  }}
+                  className="font-bold text-brand-hover hover:underline"
+                >
+                  {allCorrectSelected
+                    ? "Bỏ chọn tất cả"
+                    : `Chọn tất cả (${correctOnlyWords.length})`}
+                </button>
+                <span className="text-muted">
+                  Đã chọn <b className="text-ink">{selectedExtraIds.size}</b> /{" "}
+                  {correctOnlyWords.length}
+                </span>
+              </div>
+
+              <div className="mt-2.5 flex-1 space-y-1.5 overflow-y-auto pr-1">
+                {correctOnlyWords.map((w) => {
+                  const checked = selectedExtraIds.has(w.id);
+                  return (
+                    <label
+                      key={w.id}
+                      className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 transition ${
+                        checked
+                          ? "border-brand bg-brand/10"
+                          : "border-line bg-bg hover:border-brand/50"
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => {
+                            setSelectedExtraIds((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(w.id)) next.delete(w.id);
+                              else next.add(w.id);
+                              return next;
+                            });
+                          }}
+                          className="h-4 w-4 accent-brand"
+                        />
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-bold text-ink">{w.word}</div>
+                          <div className="truncate text-xs text-muted">{w.vi || w.en}</div>
+                        </div>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${levelColor[w.level]}`}
+                      >
+                        {w.level}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+
+              <div className="mt-5 flex flex-wrap justify-end gap-2 border-t border-line pt-4">
+                <button
+                  type="button"
+                  onClick={() => setEnrollModalOpen(false)}
+                  className="rounded-full bg-line px-4 py-2 text-sm font-bold hover:bg-card-hover"
+                >
+                  Bỏ qua
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedExtraIds.size === 0 || enrollingExtra}
+                  onClick={() => void handleConfirmExtraEnroll()}
+                  className="rounded-full bg-brand px-5 py-2 text-sm font-bold text-white hover:bg-brand-hover hover:text-bg disabled:opacity-40"
+                >
+                  {enrollingExtra
+                    ? "Đang nạp..."
+                    : `Nạp ${selectedExtraIds.size} từ vào SRS`}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button
@@ -975,8 +1145,8 @@ export default function StudySetTest({
           )}
 
           {srsMsg && (
-            <div className="mx-auto mt-2.5 flex w-fit items-center gap-1.5 rounded-full bg-emerald-500/15 px-3.5 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-              <Repeat size={13} /> {srsMsg}
+            <div className="mx-auto mt-2.5 flex w-fit max-w-full flex-wrap items-center justify-center gap-1.5 rounded-2xl bg-emerald-500/15 px-3.5 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+              <Repeat size={13} className="shrink-0" /> {srsMsg}
             </div>
           )}
 
@@ -1006,6 +1176,15 @@ export default function StudySetTest({
           </div>
 
           <div className="mt-6 flex flex-wrap justify-center gap-3">
+            {correctOnlyWords.length > 0 && !extraEnrollDone && (
+              <button
+                type="button"
+                onClick={() => setEnrollModalOpen(true)}
+                className="inline-flex items-center gap-2 rounded-full border border-brand/40 bg-brand/15 px-5 py-2.5 text-sm font-bold text-brand-hover hover:bg-brand/25"
+              >
+                <ListChecks size={15} /> Chọn thêm từ làm đúng vào SRS ({correctOnlyWords.length})
+              </button>
+            )}
             {wrongWords.length > 0 && (
               <button
                 type="button"

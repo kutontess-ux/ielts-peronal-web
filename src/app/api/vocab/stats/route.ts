@@ -4,30 +4,20 @@ import type { supabaseAdmin } from "@/lib/supabase";
 import { countUserWords } from "@/lib/user-words";
 import type { Word } from "@/lib/mock";
 import {
-  clampLevel,
+  clampUserSettings,
+  createEmptyFsrsStageCounts,
   DEFAULT_USER_SETTINGS,
-  type LeitnerLevel,
+  getCardFsrsStage,
+  getCardRetrievability,
+  getVnLogicalDayBounds,
+  State,
+  type FsrsStage,
+  type FsrsStageCounts,
   type UserSettings,
 } from "@/lib/srs";
 
-const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
 const DAY_MS = 86400 * 1000;
 const SOON_WINDOW_MS = 48 * 60 * 60 * 1000;
-
-function getVnDayStartIso(nowMs = Date.now()): string {
-  const vnNow = new Date(nowMs + VN_OFFSET_MS);
-  const startUtcMs =
-    Date.UTC(
-      vnNow.getUTCFullYear(),
-      vnNow.getUTCMonth(),
-      vnNow.getUTCDate(),
-      0,
-      0,
-      0,
-      0
-    ) - VN_OFFSET_MS;
-  return new Date(startUtcMs).toISOString();
-}
 
 async function loadUserSettings(
   db: ReturnType<typeof supabaseAdmin>,
@@ -40,13 +30,7 @@ async function loadUserSettings(
     .maybeSingle();
 
   if (error || !data) return DEFAULT_USER_SETTINGS;
-  return {
-    daily_review_limit:
-      data.daily_review_limit ?? DEFAULT_USER_SETTINGS.daily_review_limit,
-    daily_new_limit:
-      data.daily_new_limit ?? DEFAULT_USER_SETTINGS.daily_new_limit,
-    session_size: data.session_size ?? DEFAULT_USER_SETTINGS.session_size,
-  };
+  return clampUserSettings(data, DEFAULT_USER_SETTINGS);
 }
 
 export type AtRiskWord = {
@@ -56,8 +40,14 @@ export type AtRiskWord = {
   pos: string;
   vi: string;
   level: Word["level"];
-  level_srs: LeitnerLevel;
+  stage: FsrsStage;
+  state: number;
+  stability: number;
+  difficulty: number;
+  retrievability: number;
+  reps: number;
   lapses: number;
+  is_leech: boolean;
   next_review_at: string;
   last_reviewed_at: string | null;
   risk: "overdue" | "due-soon" | "lapsed";
@@ -71,55 +61,69 @@ export async function GET() {
     const db = ctx.db;
     const userId = ctx.user.id;
 
-    const nowMs = Date.now();
+    const now = new Date();
+    const nowMs = now.getTime();
     const soonMs = nowMs + SOON_WINDOW_MS;
-    const startIso = getVnDayStartIso(nowMs);
+    const { startIso } = getVnLogicalDayBounds(now);
 
-    const [settings, totalPersonalWords, reviewedTodayRes, reviewsRes] =
+    const [settings, totalPersonalWords, reviewedTodayLogsRes, reviewsRes] =
       await Promise.all([
         loadUserSettings(db, userId),
         countUserWords(db, userId),
         db
-          .from("reviews")
-          .select("word_id", { count: "exact", head: true })
+          .from("review_logs")
+          .select("review_id")
           .eq("user_id", userId)
-          .gte("last_reviewed_at", startIso),
+          .gte("reviewed_at", startIso),
         db
           .from("reviews")
           .select(
-            "word_id,level,lapses,next_review_at,last_reviewed_at,words!inner(id,lemma,ipa,pos,meaning_vi,cefr_level,status)"
+            "word_id,state,stability,difficulty,scheduled_days,reps,lapses,last_review,next_review_at,is_leech,last_reviewed_at,words!inner(id,lemma,ipa,pos,meaning_vi,cefr_level,status)"
           )
           .eq("user_id", userId)
           .eq("words.status", "approved")
-          .limit(2000),
+          .limit(3000),
       ]);
 
-    if (reviewedTodayRes.error) throw new Error(reviewedTodayRes.error.message);
     if (reviewsRes.error) throw new Error(reviewsRes.error.message);
 
     const rows = reviewsRes.data ?? [];
-    const levelCounts: Record<LeitnerLevel, number> = {
-      1: 0,
-      2: 0,
-      3: 0,
-      4: 0,
-      5: 0,
-    };
+    const stageCounts: FsrsStageCounts = createEmptyFsrsStageCounts();
 
     let reviewedEverCount = 0;
     let dueNowCount = 0;
     let dueSoonCount = 0;
+    let leechCount = 0;
+    let fallbackReviewedToday = 0;
     const atRiskCandidates: { item: AtRiskWord; score: number; nextMs: number }[] = [];
 
     for (const row of rows) {
-      const lv = clampLevel(row.level ?? 1);
-      levelCounts[lv] += 1;
+      const state = Number(row.state ?? State.New);
+      const stability = Number(row.stability ?? 0);
+      const difficulty = Number(row.difficulty ?? 0);
+      const reps = Number(row.reps ?? 0);
+      const lapses = Number(row.lapses ?? 0);
+      const isLeech = Boolean(row.is_leech);
+      const lastReviewIso =
+        (row.last_review as string | null | undefined) ??
+        (row.last_reviewed_at as string | null | undefined) ??
+        null;
 
-      if (row.last_reviewed_at) {
+      const stage = getCardFsrsStage({
+        state,
+        stability,
+        reps,
+      });
+      stageCounts[stage] += 1;
+      if (isLeech) leechCount += 1;
+
+      if (lastReviewIso) {
         reviewedEverCount += 1;
+        if (lastReviewIso >= startIso) {
+          fallbackReviewedToday += 1;
+        }
       }
 
-      const lapses = Number(row.lapses ?? 0);
       const nextMs = new Date(row.next_review_at as string).getTime();
       const isOverdue = nextMs <= nowMs;
       const isDueSoon = !isOverdue && nextMs <= soonMs;
@@ -127,9 +131,13 @@ export async function GET() {
       if (isOverdue) dueNowCount += 1;
       else if (isDueSoon) dueSoonCount += 1;
 
-      if (isOverdue || isDueSoon || lapses > 0) {
+      if (isOverdue || isDueSoon || lapses > 0 || isLeech) {
         const w = Array.isArray(row.words) ? row.words[0] : row.words;
         if (!w) continue;
+        const retrievability = getCardRetrievability(
+          { state, stability, difficulty, last_review: lastReviewIso },
+          now
+        );
         const risk: AtRiskWord["risk"] = isOverdue
           ? "overdue"
           : isDueSoon
@@ -137,8 +145,9 @@ export async function GET() {
             : "lapsed";
         const score =
           (isOverdue ? 3000 : isDueSoon ? 2000 : 1000) +
+          (isLeech ? 500 : 0) +
           lapses * 100 +
-          (6 - lv) * 20;
+          Math.round((1 - retrievability) * 100);
 
         atRiskCandidates.push({
           score,
@@ -150,15 +159,30 @@ export async function GET() {
             pos: w.pos ?? "",
             vi: w.meaning_vi ?? "",
             level: (w.cefr_level ?? "B2") as Word["level"],
-            level_srs: lv,
+            stage,
+            state,
+            stability,
+            difficulty,
+            retrievability,
+            reps,
             lapses,
+            is_leech: isLeech,
             next_review_at: row.next_review_at as string,
-            last_reviewed_at: (row.last_reviewed_at as string | null) ?? null,
+            last_reviewed_at: lastReviewIso,
             risk,
           },
         });
       }
     }
+
+    const reviewedToday =
+      !reviewedTodayLogsRes.error && reviewedTodayLogsRes.data
+        ? new Set(
+            (reviewedTodayLogsRes.data as Array<{ review_id?: number | string }>).map((x) =>
+              Number(x.review_id)
+            )
+          ).size
+        : fallbackReviewedToday;
 
     atRiskCandidates.sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score;
@@ -166,13 +190,14 @@ export async function GET() {
     });
 
     return NextResponse.json({
-      reviewedToday: reviewedTodayRes.count ?? 0,
+      reviewedToday,
       dailyReviewLimit: settings.daily_review_limit,
       enrolledCount: rows.length,
       reviewedEverCount,
       totalWords: totalPersonalWords,
-      masteredCount: levelCounts[5],
-      levelCounts,
+      masteredCount: stageCounts.mastered,
+      stageCounts,
+      leechCount,
       dueNowCount,
       dueSoonCount,
       atRiskWords: atRiskCandidates.slice(0, 40).map((c) => c.item),
