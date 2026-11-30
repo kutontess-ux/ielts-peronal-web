@@ -5,11 +5,14 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CharacterLoader } from "@/components/CharacterLoader";
 import {
-  ArrowLeft, BarChart3, Bell, BookMarked, Bot, CalendarClock, Check, CheckCircle2, ChevronDown, ChevronUp, Clock, Folder, FolderInput, FolderOpen, FolderPlus, Layers, ListChecks, Loader2, MoreVertical, Pencil, PenLine, Plus, Repeat, Search, Settings2, Sparkles, Trash2, X,
+  ArrowLeft, BarChart3, Bell, BookMarked, Bot, CalendarClock, Check, CheckCircle2, ChevronDown, ChevronUp, Clock, Folder, FolderInput, FolderOpen, FolderPlus, Loader2, MoreVertical, Pencil, PenLine, Plus, Repeat, Search, Settings2, Sparkles, Trash2, X,
 } from "lucide-react";
+import { QuizletSetIcon } from "@/components/QuizletSetIcon";
+import { HorizontalCarousel } from "@/components/HorizontalCarousel";
 import { levelColor, type Word } from "@/lib/mock";
+import { normKey } from "@/lib/normalize";
 import { enrollWordsInSrs, SRS_SOURCE_PRIORITY } from "@/lib/srs";
-import { notifyDueUpdated } from "@/lib/due-events";
+import { fetchDueSummaryCached, notifyDueUpdated } from "@/lib/due-events";
 import { setActivityLabel } from "@/lib/activity";
 import { useMe } from "@/lib/use-me";
 import BookSection from "@/app/vocab/bank/BookSection";
@@ -40,12 +43,6 @@ import StudySetMatch from "./StudySetMatch";
 import StudySetTest from "./StudySetTest";
 
 const LEVELS = ["A2", "B1", "B2", "C1", "C2"] as const;
-
-const AI_PRESETS = [
-  "12 từ vựng IELTS C1 chủ đề Môi trường cho Writing Task 2",
-  "10 collocations hay về Công nghệ & AI trình độ B2–C1",
-  "12 từ vựng miêu tả xu hướng biểu đồ Writing Task 1",
-];
 
 type PreviewItem = {
   input: string;
@@ -86,6 +83,8 @@ type ManualCardDraft = {
   definition: string;
   ipa: string;
   example: string;
+  pos: string;
+  level: string;
   showExtra: boolean;
 };
 
@@ -96,6 +95,8 @@ function createEmptyManualCard(seq: number): ManualCardDraft {
     definition: "",
     ipa: "",
     example: "",
+    pos: "",
+    level: "B2",
     showExtra: false,
   };
 }
@@ -123,20 +124,17 @@ function StudySetModal({
   const [selectedIds, setSelectedIds] = useState<Set<number>>(
     () => new Set(editing?.wordIds ?? [])
   );
-  const [mode, setMode] = useState<"current" | "pick" | "manual" | "quick-add" | "ai-create">(
-    editing ? "current" : "pick"
+  const [mode, setMode] = useState<"cards" | "quick-add" | "ai-create">("cards");
+
+  // Tạo tay thẻ thủ công (nếu tạo mới thì mở sẵn 2 thẻ trống; nếu đang sửa thì hiện thẻ cũ trước)
+  const [manualCards, setManualCards] = useState<ManualCardDraft[]>(() =>
+    editing ? [] : [createEmptyManualCard(1), createEmptyManualCard(2)]
   );
+  const [manualBusy, setManualBusy] = useState(false);
+  const [manualErr, setManualErr] = useState("");
 
-  // Tạo tay giống Quizlet (UI trước)
-  const [manualCards, setManualCards] = useState<ManualCardDraft[]>(() => [
-    createEmptyManualCard(1),
-    createEmptyManualCard(2),
-  ]);
-
-  // Tìm kiếm & lọc từ trong Kho từ vựng
-  const [query, setQuery] = useState("");
+  // Tìm kiếm trong các từ đã lưu
   const [currentQuery, setCurrentQuery] = useState("");
-  const [levelFilter, setLevelFilter] = useState("Tất cả");
 
   // Nhập nhanh từ mới vào học phần
   const [quickText, setQuickText] = useState("");
@@ -162,8 +160,16 @@ function StudySetModal({
   };
 
   const removeManualCard = (id: string) => {
-    setManualCards((prev) => (prev.length <= 1 ? prev : prev.filter((c) => c.id !== id)));
+    setManualCards((prev) => {
+      if (selectedIds.size === 0 && prev.length <= 1) return prev;
+      return prev.filter((c) => c.id !== id);
+    });
   };
+
+  const validManualCards = useMemo(
+    () => manualCards.filter((c) => c.term.trim() && c.definition.trim()),
+    [manualCards]
+  );
 
   const selectedWordsList = useMemo(
     () => words.filter((w) => selectedIds.has(w.id)),
@@ -178,15 +184,6 @@ function StudySetModal({
     );
   }, [selectedWordsList, currentQuery]);
 
-  const filteredWords = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return words.filter((w) => {
-      if (levelFilter !== "Tất cả" && w.level !== levelFilter) return false;
-      if (!q) return true;
-      return `${w.word} ${w.vi} ${w.en} ${w.topic}`.toLowerCase().includes(q);
-    });
-  }, [words, query, levelFilter]);
-
   const toggleWord = (id: number) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -196,15 +193,84 @@ function StudySetModal({
     });
   };
 
-  const selectAllFiltered = () => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      for (const w of filteredWords) next.add(w.id);
-      return next;
-    });
-  };
-
   const clearSelected = () => setSelectedIds(new Set());
+
+  const commitManualCards = async (): Promise<number[] | null> => {
+    const started = manualCards.filter((c) => c.term.trim() || c.definition.trim());
+    if (started.length === 0) return [];
+
+    const incomplete = started.find((c) => !c.term.trim() || !c.definition.trim());
+    if (incomplete) {
+      setManualErr("Vui lòng nhập đầy đủ cả Thuật ngữ và Định nghĩa cho các thẻ đã bắt đầu.");
+      return null;
+    }
+
+    setManualBusy(true);
+    setManualErr("");
+    setQuickMsg("");
+    try {
+      const seenKey = new Set<string>();
+      const payloadItems = [];
+      for (const card of started) {
+        const lemma = card.term.trim();
+        const k = normKey(lemma);
+        if (!k || seenKey.has(k)) continue;
+        seenKey.add(k);
+        payloadItems.push({
+          lemma: lemma.toLowerCase(),
+          norm_key: k,
+          ipa: card.ipa.trim() || undefined,
+          pos: card.pos.trim() || undefined,
+          meaning_vi: card.definition.trim(),
+          definition_en: card.definition.trim(),
+          example: card.example.trim() || undefined,
+          cefr_level: card.level || "B2",
+          topic: "Other",
+          is_awl: false,
+        });
+      }
+
+      if (payloadItems.length === 0) {
+        setManualErr("Không có thẻ hợp lệ để lưu.");
+        return null;
+      }
+
+      setActivityLabel("/api/import/commit", `Đang lưu ${payloadItems.length} thẻ tạo tay vào kho...`);
+      const cRes = await fetch("/api/import/commit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          items: payloadItems,
+          source: "study-set-manual",
+        }),
+      });
+      const cJson = await cRes.json();
+      if (!cRes.ok) throw new Error(cJson.error || "Không lưu được thẻ tạo tay");
+      notifyDueUpdated();
+
+      await onReloadWords();
+      const returnedIds = ((cJson.wordIds ?? []) as number[]).filter(
+        (id) => Number.isFinite(id) && id > 0
+      );
+
+      if (returnedIds.length > 0) {
+        setSelectedIds((prev) => {
+          const next = new Set(prev);
+          for (const id of returnedIds) next.add(id);
+          return next;
+        });
+      }
+
+      setManualCards([]);
+      setQuickMsg(`Đã thêm ${returnedIds.length} thẻ tạo tay vào học phần (lưu đồng thời trong Kho từ vựng).`);
+      return returnedIds;
+    } catch (e) {
+      setManualErr((e as Error).message);
+      return null;
+    } finally {
+      setManualBusy(false);
+    }
+  };
 
   const handleQuickAdd = async () => {
     if (!quickText.trim() || quickBusy) return;
@@ -261,7 +327,7 @@ function StudySetModal({
 
       setQuickText("");
       setQuickMsg(`Đã thêm ${matchedIds.length} từ vào học phần (lưu đồng thời trong Kho từ vựng).`);
-      setMode("pick");
+      setMode("cards");
     } catch (e) {
       setQuickErr((e as Error).message);
     } finally {
@@ -349,7 +415,7 @@ function StudySetModal({
       setAiItems(null);
       setAiPrompt("");
       setQuickMsg(`AI đã tạo & thêm ${chosenAiItems.length} flashcard vào học phần (đồng bộ cùng Kho từ vựng).`);
-      setMode("pick");
+      setMode("cards");
     } catch (e) {
       setAiErr((e as Error).message);
     } finally {
@@ -357,10 +423,24 @@ function StudySetModal({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || selectedIds.size === 0) return;
-    const ids = Array.from(selectedIds);
+    if (!title.trim() || manualBusy) return;
+
+    let finalIds = new Set(selectedIds);
+    const hasStartedManual = manualCards.some((c) => c.term.trim() || c.definition.trim());
+    if (hasStartedManual) {
+      const addedIds = await commitManualCards();
+      if (addedIds === null) {
+        setMode("cards");
+        return;
+      }
+      for (const id of addedIds) finalIds.add(id);
+    }
+
+    if (finalIds.size === 0) return;
+
+    const ids = Array.from(finalIds);
     const nextFolderId = folderId || null;
     if (editing) {
       updateStudySet(editing.id, { title, desc, wordIds: ids, folderId: nextFolderId });
@@ -376,7 +456,7 @@ function StudySetModal({
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
         className={`flex max-h-[92vh] w-full flex-col overflow-hidden rounded-3xl border border-line bg-card shadow-2xl transition-all ${
-          mode === "manual" ? "max-w-3xl" : "max-w-2xl"
+          mode === "cards" ? "max-w-3xl" : "max-w-2xl"
         }`}
       >
         <div className="flex items-center justify-between border-b border-line px-4 py-3.5 sm:px-6 sm:py-4">
@@ -433,30 +513,12 @@ function StudySetModal({
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => setMode("current")}
+                onClick={() => setMode("cards")}
                 className={`inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-                  mode === "current" ? "bg-ink text-bg" : "bg-bg text-muted hover:text-ink"
+                  mode === "cards" ? "bg-ink text-bg" : "bg-bg text-muted hover:text-ink"
                 }`}
               >
-                <ListChecks size={13} /> Những từ hiện tại ({selectedWordsList.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode("pick")}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-                  mode === "pick" ? "bg-ink text-bg" : "bg-bg text-muted hover:text-ink"
-                }`}
-              >
-                Chọn từ Kho ({words.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode("manual")}
-                className={`inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-                  mode === "manual" ? "bg-ink text-bg" : "bg-bg text-muted hover:text-ink"
-                }`}
-              >
-                <PenLine size={13} /> Tạo tay ({manualCards.length})
+                <PenLine size={13} /> Danh sách thẻ ({selectedIds.size + validManualCards.length})
               </button>
               <button
                 type="button"
@@ -478,7 +540,7 @@ function StudySetModal({
               </button>
             </div>
             <div className="text-xs font-bold text-brand-hover">
-              Đã chọn: {selectedIds.size} từ
+              Tổng: {selectedIds.size + validManualCards.length} từ
             </div>
           </div>
 
@@ -488,7 +550,7 @@ function StudySetModal({
             </div>
           )}
 
-          {mode === "current" ? (
+          {mode === "cards" ? (
             <div className="space-y-3">
               {selectedWordsList.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2">
@@ -497,7 +559,7 @@ function StudySetModal({
                     <input
                       value={currentQuery}
                       onChange={(e) => setCurrentQuery(e.target.value)}
-                      placeholder="Tìm trong các từ hiện tại..."
+                      placeholder="Tìm trong các từ đã lưu..."
                       className="w-full rounded-xl border border-line py-2 pl-9 pr-3 text-xs outline-none focus:border-brand-hover"
                     />
                   </div>
@@ -506,166 +568,221 @@ function StudySetModal({
                     onClick={clearSelected}
                     className="rounded-xl bg-bg px-3 py-2 text-xs font-semibold text-muted hover:text-rose-600 dark:hover:text-rose-300"
                   >
-                    Bỏ chọn tất cả
+                    Xoá tất cả từ đã lưu
                   </button>
                 </div>
               )}
 
-              {selectedWordsList.length === 0 ? (
-                <div className="rounded-2xl bg-bg p-6 text-center text-xs text-muted">
-                  Chưa có từ nào trong học phần này. Chuyển sang tab <b>“Chọn từ Kho”</b>, <b>“Nhập từ mới nhanh”</b> hoặc <b>“AI tạo Flashcard”</b> để thêm từ.
-                </div>
-              ) : filteredCurrentWords.length === 0 ? (
-                <div className="rounded-2xl bg-bg p-6 text-center text-xs text-muted">
-                  Không có từ nào khớp từ khoá tìm kiếm.
-                </div>
-              ) : (
-                <div className="max-h-64 space-y-1.5 overflow-y-auto rounded-2xl border border-line bg-bg p-2">
-                  {filteredCurrentWords.map((w) => (
-                    <div
-                      key={w.id}
-                      className="flex items-center gap-3 rounded-xl bg-card px-3 py-2 text-sm"
-                    >
-                      <span className="font-bold">{w.word}</span>
-                      <span className="min-w-0 flex-1 truncate text-xs text-muted">{w.vi}</span>
-                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${levelColor[w.level]}`}>
-                        {w.level}
-                      </span>
-                      <button
-                        type="button"
-                        title="Xoá khỏi học phần"
-                        onClick={() => toggleWord(w.id)}
-                        className="rounded-lg p-1 text-muted transition hover:bg-rose-500/15 hover:text-rose-600 dark:hover:text-rose-300"
+              <div className="max-h-96 space-y-2.5 overflow-y-auto pr-1">
+                {selectedWordsList.length > 0 && filteredCurrentWords.length === 0 && manualCards.length === 0 ? (
+                  <div className="rounded-2xl bg-bg p-6 text-center text-xs text-muted">
+                    Không có từ nào khớp từ khoá tìm kiếm.
+                  </div>
+                ) : (
+                  <>
+                    {filteredCurrentWords.map((w, idx) => (
+                      <div
+                        key={w.id}
+                        className="rounded-2xl border border-line bg-bg px-3.5 py-3 text-sm"
                       >
-                        <X size={14} />
-                      </button>
-                    </div>
-                  ))}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 flex-wrap items-center gap-2">
+                            <span className="inline-flex h-6 min-w-[24px] items-center justify-center rounded-lg bg-card px-2 text-xs font-bold text-muted">
+                              {idx + 1}
+                            </span>
+                            <span className="font-bold text-ink">{w.word}</span>
+                            {w.ipa && <span className="text-xs text-muted">{w.ipa}</span>}
+                            {w.pos && <span className="text-xs text-muted">· {w.pos}</span>}
+                            <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${levelColor[w.level]}`}>
+                              {w.level}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            title="Xoá khỏi học phần"
+                            onClick={() => toggleWord(w.id)}
+                            className="rounded-lg p-1 text-muted transition hover:bg-rose-500/15 hover:text-rose-600 dark:hover:text-rose-300"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                        <div className="mt-1.5 text-xs font-medium text-ink/90">{w.vi}</div>
+                        {w.example && (
+                          <div className="mt-1 text-[11px] italic text-muted">“{w.example}”</div>
+                        )}
+                      </div>
+                    ))}
+
+                    {manualCards.map((card, index) => (
+                      <div
+                        key={card.id}
+                        className="rounded-2xl border border-line bg-bg p-3.5 transition focus-within:border-brand/60"
+                      >
+                        <div className="mb-2.5 flex items-center justify-between gap-2 border-b border-line pb-2">
+                          <span className="inline-flex h-6 min-w-[24px] items-center justify-center rounded-lg bg-card px-2 text-xs font-bold text-muted">
+                            {filteredCurrentWords.length + index + 1}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateManualCard(card.id, { showExtra: !card.showExtra })
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-muted transition hover:bg-card hover:text-ink"
+                            >
+                              {card.showExtra ? (
+                                <>
+                                  <ChevronUp size={13} /> Ẩn chi tiết
+                                </>
+                              ) : (
+                                <>
+                                  <ChevronDown size={13} /> + IPA / Ví dụ / Loại từ
+                                </>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              title="Xoá thẻ này"
+                              disabled={selectedIds.size === 0 && manualCards.length <= 1}
+                              onClick={() => removeManualCard(card.id)}
+                              className="rounded-lg p-1 text-muted transition hover:bg-rose-500/15 hover:text-rose-600 disabled:opacity-30 dark:hover:text-rose-300"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <div>
+                            <label className="mb-1 block text-[10px] font-bold tracking-wider text-muted uppercase">
+                              Thuật ngữ
+                            </label>
+                            <input
+                              value={card.term}
+                              onChange={(e) =>
+                                updateManualCard(card.id, { term: e.target.value })
+                              }
+                              placeholder="Vd: ubiquitous"
+                              className="w-full rounded-xl border border-line bg-card px-3 py-2 text-sm outline-none focus:border-brand-hover"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-[10px] font-bold tracking-wider text-muted uppercase">
+                              Định nghĩa
+                            </label>
+                            <input
+                              value={card.definition}
+                              onChange={(e) =>
+                                updateManualCard(card.id, { definition: e.target.value })
+                              }
+                              placeholder="Vd: có mặt ở khắp mọi nơi"
+                              className="w-full rounded-xl border border-line bg-card px-3 py-2 text-sm outline-none focus:border-brand-hover"
+                            />
+                          </div>
+                        </div>
+
+                        {card.showExtra && (
+                          <div className="mt-3 grid gap-3 border-t border-line/60 pt-3 sm:grid-cols-2">
+                            <div>
+                              <label className="mb-1 block text-[10px] font-bold tracking-wider text-muted uppercase">
+                                IPA (tuỳ chọn)
+                              </label>
+                              <input
+                                value={card.ipa}
+                                onChange={(e) =>
+                                  updateManualCard(card.id, { ipa: e.target.value })
+                                }
+                                placeholder="Vd: /juːˈbɪk.wɪ.təs/"
+                                className="w-full rounded-xl border border-line bg-card px-3 py-2 text-xs outline-none focus:border-brand-hover"
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-[10px] font-bold tracking-wider text-muted uppercase">
+                                Ví dụ (tuỳ chọn)
+                              </label>
+                              <input
+                                value={card.example}
+                                onChange={(e) =>
+                                  updateManualCard(card.id, { example: e.target.value })
+                                }
+                                placeholder="Vd: Smartphones have become ubiquitous."
+                                className="w-full rounded-xl border border-line bg-card px-3 py-2 text-xs outline-none focus:border-brand-hover"
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-[10px] font-bold tracking-wider text-muted uppercase">
+                                Từ loại (tuỳ chọn)
+                              </label>
+                              <select
+                                value={card.pos}
+                                onChange={(e) =>
+                                  updateManualCard(card.id, { pos: e.target.value })
+                                }
+                                className="w-full rounded-xl border border-line bg-card px-3 py-2 text-xs outline-none focus:border-brand-hover"
+                              >
+                                <option value="">Chưa chọn</option>
+                                <option value="n">Danh từ (n)</option>
+                                <option value="v">Động từ (v)</option>
+                                <option value="adj">Tính từ (adj)</option>
+                                <option value="adv">Trạng từ (adv)</option>
+                                <option value="phr">Cụm từ (phr)</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-[10px] font-bold tracking-wider text-muted uppercase">
+                                Cấp độ CEFR
+                              </label>
+                              <select
+                                value={card.level}
+                                onChange={(e) =>
+                                  updateManualCard(card.id, { level: e.target.value })
+                                }
+                                className="w-full rounded-xl border border-line bg-card px-3 py-2 text-xs outline-none focus:border-brand-hover"
+                              >
+                                {LEVELS.map((lv) => (
+                                  <option key={lv} value={lv}>
+                                    {lv}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </>
+                )}
+              </div>
+
+              {manualErr && (
+                <div className="rounded-xl bg-rose-500/15 px-3.5 py-2 text-xs text-rose-700 dark:bg-rose-400/15 dark:text-rose-300">
+                  {manualErr}
                 </div>
               )}
-            </div>
-          ) : mode === "manual" ? (
-            <div className="space-y-3">
-              <div className="rounded-2xl border border-brand/25 bg-brand/5 px-3.5 py-2.5 text-xs text-muted">
-                Giao diện nhập thẻ thủ công giống Quizlet (tạm thời xem trước giao diện, phần lưu dữ liệu thẻ tạo tay sẽ được nối ở bước tiếp theo).
-              </div>
 
-              <div className="max-h-80 space-y-3 overflow-y-auto pr-1">
-                {manualCards.map((card, index) => (
-                  <div
-                    key={card.id}
-                    className="rounded-2xl border border-line bg-bg p-3.5 transition focus-within:border-brand/60"
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={addManualCard}
+                  className="flex flex-1 min-w-[140px] items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-line bg-bg py-2.5 text-xs font-bold text-ink transition hover:border-brand-hover hover:text-brand-hover"
+                >
+                  <Plus size={15} strokeWidth={2.3} /> Thêm thẻ
+                </button>
+                {validManualCards.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void commitManualCards()}
+                    disabled={manualBusy}
+                    className="inline-flex items-center justify-center gap-2 rounded-2xl bg-brand/15 px-4 py-2.5 text-xs font-bold text-brand-hover transition hover:bg-brand hover:text-white disabled:opacity-40"
                   >
-                    <div className="mb-2.5 flex items-center justify-between gap-2 border-b border-line pb-2">
-                      <span className="inline-flex h-6 min-w-[24px] items-center justify-center rounded-lg bg-card px-2 text-xs font-bold text-muted">
-                        {index + 1}
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateManualCard(card.id, { showExtra: !card.showExtra })
-                          }
-                          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-muted transition hover:bg-card hover:text-ink"
-                        >
-                          {card.showExtra ? (
-                            <>
-                              <ChevronUp size={13} /> Ẩn IPA / Ví dụ
-                            </>
-                          ) : (
-                            <>
-                              <ChevronDown size={13} /> + IPA / Ví dụ
-                            </>
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          title="Xoá thẻ này"
-                          disabled={manualCards.length <= 1}
-                          onClick={() => removeManualCard(card.id)}
-                          className="rounded-lg p-1 text-muted transition hover:bg-rose-500/15 hover:text-rose-600 disabled:opacity-30 dark:hover:text-rose-300"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <div>
-                        <label className="mb-1 block text-[10px] font-bold tracking-wider text-muted uppercase">
-                          Thuật ngữ
-                        </label>
-                        <input
-                          value={card.term}
-                          onChange={(e) =>
-                            updateManualCard(card.id, { term: e.target.value })
-                          }
-                          placeholder="Vd: ubiquitous"
-                          className="w-full rounded-xl border border-line bg-card px-3 py-2 text-sm outline-none focus:border-brand-hover"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-[10px] font-bold tracking-wider text-muted uppercase">
-                          Định nghĩa
-                        </label>
-                        <input
-                          value={card.definition}
-                          onChange={(e) =>
-                            updateManualCard(card.id, { definition: e.target.value })
-                          }
-                          placeholder="Vd: có mặt ở khắp mọi nơi"
-                          className="w-full rounded-xl border border-line bg-card px-3 py-2 text-sm outline-none focus:border-brand-hover"
-                        />
-                      </div>
-                    </div>
-
-                    {card.showExtra && (
-                      <div className="mt-3 grid gap-3 border-t border-line/60 pt-3 sm:grid-cols-2">
-                        <div>
-                          <label className="mb-1 block text-[10px] font-bold tracking-wider text-muted uppercase">
-                            IPA (tuỳ chọn)
-                          </label>
-                          <input
-                            value={card.ipa}
-                            onChange={(e) =>
-                              updateManualCard(card.id, { ipa: e.target.value })
-                            }
-                            placeholder="Vd: /juːˈbɪk.wɪ.təs/"
-                            className="w-full rounded-xl border border-line bg-card px-3 py-2 text-xs outline-none focus:border-brand-hover"
-                          />
-                        </div>
-                        <div>
-                          <label className="mb-1 block text-[10px] font-bold tracking-wider text-muted uppercase">
-                            Ví dụ (tuỳ chọn)
-                          </label>
-                          <input
-                            value={card.example}
-                            onChange={(e) =>
-                              updateManualCard(card.id, { example: e.target.value })
-                            }
-                            placeholder="Vd: Smartphones have become ubiquitous."
-                            className="w-full rounded-xl border border-line bg-card px-3 py-2 text-xs outline-none focus:border-brand-hover"
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ))}
+                    {manualBusy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+                    {manualBusy ? "Đang lưu..." : `Lưu ${validManualCards.length} thẻ mới`}
+                  </button>
+                )}
               </div>
-
-              <button
-                type="button"
-                onClick={addManualCard}
-                className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-line bg-bg py-3 text-xs font-bold text-ink transition hover:border-brand-hover hover:text-brand-hover"
-              >
-                <Plus size={15} strokeWidth={2.3} /> Thêm thẻ
-              </button>
             </div>
           ) : mode === "quick-add" ? (
             <div className="space-y-3">
-              <p className="text-xs text-muted">
-                Nhập danh sách từ tiếng Anh (mỗi dòng 1 từ hoặc cách nhau bằng dấu phẩy). Hệ thống sẽ tự tra nghĩa, lưu vào Kho từ vựng và thêm sẵn vào học phần này.
-              </p>
               <textarea
                 rows={5}
                 value={quickText}
@@ -690,27 +807,13 @@ function StudySetModal({
             </div>
           ) : mode === "ai-create" ? (
             <div className="space-y-3">
-              <p className="text-xs text-muted">
-                Mô tả chủ đề, band điểm hoặc mục tiêu học tập bằng tiếng Việt/Anh. AI sẽ tự hiểu nhu cầu, gợi ý tên học phần, tra nghĩa + IPA + ví dụ và tạo bộ Flashcard để bạn duyệt ngay.
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {AI_PRESETS.map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setAiPrompt(preset)}
-                    className="rounded-full border border-line bg-bg px-3 py-1 text-[11px] font-medium text-muted transition hover:border-brand hover:text-ink"
-                  >
-                    {preset}
-                  </button>
-                ))}
-              </div>
               <textarea
                 rows={3}
                 value={aiPrompt}
                 onChange={(e) => setAiPrompt(e.target.value)}
-                placeholder="Vd: Tạo giúp tôi 15 từ vựng Band 7.0+ chủ đề Urbanization cho IELTS Writing Task 2 kèm câu ví dụ..."
-                className="w-full rounded-2xl border border-line p-3.5 text-sm outline-none focus:border-brand-hover"
+                disabled={aiBusy === "generate"}
+                placeholder="Nhập chủ đề hoặc yêu cầu..."
+                className="w-full rounded-2xl border border-line p-3.5 text-sm outline-none focus:border-brand-hover disabled:opacity-60"
               />
               {aiErr && (
                 <div className="rounded-xl bg-rose-500/15 px-3.5 py-2 text-xs text-rose-700 dark:bg-rose-400/15 dark:text-rose-300">
@@ -724,10 +827,19 @@ function StudySetModal({
                 className="inline-flex items-center gap-2 rounded-full bg-brand px-5 py-2 text-xs font-bold text-white hover:bg-brand-hover hover:text-bg disabled:opacity-40"
               >
                 {aiBusy === "generate" ? <Loader2 size={14} className="animate-spin" /> : <Bot size={14} />}
-                {aiBusy === "generate" ? "AI đang phân tích & tạo thẻ..." : "AI tạo Flashcard"}
+                {aiBusy === "generate" ? "Đang tạo..." : "Tạo"}
               </button>
 
-              {aiItems && (
+              {aiBusy === "generate" && (
+                <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-line bg-bg/70 px-4 py-6 text-center">
+                  <CharacterLoader mode="writing" indicator="dots" size="sm" />
+                  <p className="text-xs font-semibold text-muted animate-pulse">
+                    AI đang tạo thẻ...
+                  </p>
+                </div>
+              )}
+
+              {aiItems && aiBusy !== "generate" && (
                 <div className="space-y-3 border-t border-line pt-3">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="font-semibold">
@@ -815,90 +927,7 @@ function StudySetModal({
                 </div>
               )}
             </div>
-          ) : (
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative min-w-0 w-full sm:min-w-[200px] sm:flex-1">
-                  <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-                  <input
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Tìm từ hoặc nghĩa trong kho..."
-                    className="w-full rounded-xl border border-line py-2 pl-9 pr-3 text-xs outline-none focus:border-brand-hover"
-                  />
-                </div>
-                <select
-                  value={levelFilter}
-                  onChange={(e) => setLevelFilter(e.target.value)}
-                  className="rounded-xl border border-line px-3 py-2 text-xs"
-                >
-                  <option value="Tất cả">Mọi cấp độ</option>
-                  {LEVELS.map((l) => (
-                    <option key={l} value={l}>{l}</option>
-                  ))}
-                </select>
-                {filteredWords.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={selectAllFiltered}
-                    className="rounded-xl bg-bg px-3 py-2 text-xs font-semibold text-muted hover:text-ink"
-                  >
-                    Chọn {filteredWords.length} từ
-                  </button>
-                )}
-                {selectedIds.size > 0 && (
-                  <button
-                    type="button"
-                    onClick={clearSelected}
-                    className="rounded-xl bg-bg px-3 py-2 text-xs font-semibold text-muted hover:text-rose-600 dark:hover:text-rose-300"
-                  >
-                    Bỏ chọn
-                  </button>
-                )}
-              </div>
-
-              {words.length === 0 ? (
-                <div className="rounded-2xl bg-bg p-6 text-center text-xs text-muted">
-                  Kho từ vựng chưa có từ nào. Chuyển sang tab <b>“Nhập từ mới nhanh”</b> ở trên để tạo từ ngay!
-                </div>
-              ) : filteredWords.length === 0 ? (
-                <div className="rounded-2xl bg-bg p-6 text-center text-xs text-muted">
-                  Không có từ nào khớp bộ lọc hiện tại.
-                </div>
-              ) : (
-                <div className="max-h-64 space-y-1.5 overflow-y-auto rounded-2xl border border-line bg-bg p-2">
-                  {filteredWords.map((w) => {
-                    const checked = selectedIds.has(w.id);
-                    return (
-                      <button
-                        key={w.id}
-                        type="button"
-                        onClick={() => toggleWord(w.id)}
-                        className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm transition ${
-                          checked ? "bg-brand/15 text-ink" : "hover:bg-card"
-                        }`}
-                      >
-                        <span
-                          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
-                            checked
-                              ? "border-brand bg-brand text-white"
-                              : "border-muted/50"
-                          }`}
-                        >
-                          {checked && <Check size={12} strokeWidth={3} />}
-                        </span>
-                        <span className="font-bold">{w.word}</span>
-                        <span className="min-w-0 flex-1 truncate text-xs text-muted">{w.vi}</span>
-                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${levelColor[w.level]}`}>
-                          {w.level}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
+          ) : null}
         </div>
 
         <div className="flex items-center justify-end gap-2 border-t border-line px-4 py-3 sm:px-6 sm:py-4">
@@ -911,10 +940,15 @@ function StudySetModal({
           </button>
           <button
             type="submit"
-            disabled={!title.trim() || selectedIds.size === 0}
-            className="rounded-full bg-brand px-6 py-2 text-sm font-bold text-white hover:bg-brand-hover hover:text-bg disabled:opacity-40"
+            disabled={!title.trim() || manualBusy || (selectedIds.size === 0 && validManualCards.length === 0)}
+            className="inline-flex items-center gap-2 rounded-full bg-brand px-6 py-2 text-sm font-bold text-white hover:bg-brand-hover hover:text-bg disabled:opacity-40"
           >
-            {editing ? `Lưu (${selectedIds.size} từ)` : `Tạo học phần (${selectedIds.size} từ)`}
+            {manualBusy && <Loader2 size={14} className="animate-spin" />}
+            {manualBusy
+              ? "Đang lưu..."
+              : editing
+              ? `Lưu (${selectedIds.size + validManualCards.length} từ)`
+              : `Tạo học phần (${selectedIds.size + validManualCards.length} từ)`}
           </button>
         </div>
       </form>
@@ -1209,11 +1243,40 @@ function MoveFolderModal({
   );
 }
 
+let cachedVocabWords: Word[] | null = null;
+let cachedVocabOverviewStats: { dueCount: number; totalWords: number; masteredCount: number } | null = null;
+let cachedBookWords: Word[] | null = null;
+let inflightBookWordsPromise: Promise<Word[]> | null = null;
+
+async function fetchBookWordsCached(force = false): Promise<Word[]> {
+  if (!force && cachedBookWords) return cachedBookWords;
+  if (!force && inflightBookWordsPromise) return inflightBookWordsPromise;
+
+  const url = force ? "/api/words?scope=books&refresh=1" : "/api/words?scope=books";
+  const req = fetch(url, force ? { cache: "no-store" } : undefined)
+    .then(async (r) => {
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+      const list = (j.words ?? []) as Word[];
+      cachedBookWords = list;
+      return list;
+    })
+    .finally(() => {
+      if (inflightBookWordsPromise === req) {
+        inflightBookWordsPromise = null;
+      }
+    });
+
+  inflightBookWordsPromise = req;
+  return req;
+}
+
 function VocabLearnContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const urlTab = searchParams.get("tab");
   const selectedBookId = searchParams.get("book");
+  const urlSetId = searchParams.get("setId");
   const bookModuleQuery = useMemo(() => {
     const qSource = searchParams.get("source") ?? "";
     if (!qSource.startsWith("book-")) return null;
@@ -1225,17 +1288,35 @@ function VocabLearnContent() {
     };
   }, [searchParams]);
 
-  const [words, setWords] = useState<Word[]>([]);
-  const [stats, setStats] = useState({ dueCount: 0, totalWords: 0, masteredCount: 0 });
-  const [loading, setLoading] = useState(true);
-  const [bookWords, setBookWords] = useState<Word[]>([]);
+  const [words, setWords] = useState<Word[]>(() => cachedVocabWords ?? []);
+  const [stats, setStats] = useState(
+    () => cachedVocabOverviewStats ?? { dueCount: 0, totalWords: 0, masteredCount: 0 }
+  );
+  const [loading, setLoading] = useState(() => !cachedVocabWords);
+  const [bookWords, setBookWords] = useState<Word[]>(() => cachedBookWords ?? []);
   const [bookLoading, setBookLoading] = useState(false);
-  const [bookLoaded, setBookLoaded] = useState(false);
+  const [bookLoaded, setBookLoaded] = useState(() => Boolean(cachedBookWords));
   const [bookErr, setBookErr] = useState("");
   const [savedBookSetId, setSavedBookSetId] = useState<string | null>(null);
   const [bookFolderModalOpen, setBookFolderModalOpen] = useState(false);
   const [newBookFolderName, setNewBookFolderName] = useState("");
-  const [selectedSetId, setSelectedSetId] = useState<string | null>(null);
+  const selectedSetId = urlSetId;
+  const openStudySet = useCallback(
+    (id: string) => {
+      router.push(`/vocab?setId=${encodeURIComponent(id)}`, { scroll: false });
+    },
+    [router]
+  );
+  const closeStudySet = useCallback(
+    (replace = false) => {
+      if (replace) {
+        router.replace("/vocab", { scroll: false });
+      } else {
+        router.push("/vocab", { scroll: false });
+      }
+    },
+    [router]
+  );
   const [openMenuSetId, setOpenMenuSetId] = useState<string | null>(null);
   const [moveFolderSet, setMoveFolderSet] = useState<StudySet | null>(null);
   const [activeSession, setActiveSession] = useState<{
@@ -1316,28 +1397,34 @@ function VocabLearnContent() {
   }, [openMenuSetId]);
 
   const reloadWords = useCallback(async (): Promise<Word[]> => {
-    const [wJson, rJson] = await Promise.all([
+    const [wJson, rSummary] = await Promise.all([
       fetch("/api/words", { cache: "no-store" }).then((r) => r.json()),
-      fetch("/api/reviews", { cache: "no-store" }).then((r) => r.json()),
+      fetchDueSummaryCached(),
     ]);
     const list = (wJson.words ?? []) as Word[];
+    const nextStats = {
+      dueCount: rSummary.dueCount ?? 0,
+      totalWords: rSummary.totalWords ?? list.length,
+      masteredCount: rSummary.masteredCount ?? 0,
+    };
+    cachedVocabWords = list;
+    cachedVocabOverviewStats = nextStats;
     setWords(list);
-    setStats({
-      dueCount: rJson.dueCount ?? 0,
-      totalWords: rJson.totalWords ?? list.length,
-      masteredCount: rJson.masteredCount ?? 0,
-    });
+    setStats(nextStats);
     return list;
   }, []);
 
-  const loadBookWords = useCallback(async () => {
+  const loadBookWords = useCallback(async (force = false) => {
+    if (!force && cachedBookWords) {
+      setBookWords(cachedBookWords);
+      setBookLoaded(true);
+      return;
+    }
     setBookLoading(true);
     setBookErr("");
     try {
-      const r = await fetch("/api/words?scope=books", { cache: "no-store" });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
-      setBookWords((j.words ?? []) as Word[]);
+      const list = await fetchBookWordsCached(force);
+      setBookWords(list);
       setBookLoaded(true);
     } catch (e) {
       setBookErr((e as Error).message || "Không tải được danh sách bộ sách");
@@ -1347,7 +1434,7 @@ function VocabLearnContent() {
   }, []);
 
   const reloadBookAndPersonalWords = useCallback(async () => {
-    await Promise.all([loadBookWords(), reloadWords()]);
+    await Promise.all([loadBookWords(true), reloadWords()]);
   }, [loadBookWords, reloadWords]);
 
   const deleteBookWord = async (w: Word) => {
@@ -1356,7 +1443,11 @@ function VocabLearnContent() {
     setActivityLabel("/api/words", `Đang xoá từ "${w.word}" khỏi bộ sách...`);
     const r = await fetch(`/api/words?scope=book&id=${w.id}`, { method: "DELETE" });
     if (r.ok) {
-      setBookWords((prev) => prev.filter((x) => x.id !== w.id));
+      setBookWords((prev) => {
+        const next = prev.filter((x) => x.id !== w.id);
+        cachedBookWords = next;
+        return next;
+      });
       setWords((prev) => prev.filter((x) => x.id !== w.id));
       notifyDueUpdated();
     }
@@ -1367,27 +1458,28 @@ function VocabLearnContent() {
 
     const rafId = requestAnimationFrame(() => {
       setNowMs(Date.now());
-      if (isBookLink) {
+      if (isBookLink && !cachedBookWords) {
         setBookLoading(true);
       }
     });
     Promise.all([
       fetch("/api/words", { cache: "no-store" }).then((r) => r.json()),
-      fetch("/api/reviews", { cache: "no-store" }).then((r) => r.json()),
-      isBookLink
-        ? fetch("/api/words?scope=books", { cache: "no-store" }).then((r) => r.json())
-        : Promise.resolve(null),
+      fetchDueSummaryCached(),
+      isBookLink ? fetchBookWordsCached().catch(() => null) : Promise.resolve(null),
     ])
-      .then(([wJson, rJson, bJson]) => {
+      .then(([wJson, rSummary, bList]) => {
         const list = (wJson.words ?? []) as Word[];
+        const nextStats = {
+          dueCount: rSummary.dueCount ?? 0,
+          totalWords: rSummary.totalWords ?? list.length,
+          masteredCount: rSummary.masteredCount ?? 0,
+        };
+        cachedVocabWords = list;
+        cachedVocabOverviewStats = nextStats;
         setWords(list);
-        setStats({
-          dueCount: rJson.dueCount ?? 0,
-          totalWords: rJson.totalWords ?? list.length,
-          masteredCount: rJson.masteredCount ?? 0,
-        });
-        if (bJson) {
-          setBookWords((bJson.words ?? []) as Word[]);
+        setStats(nextStats);
+        if (bList) {
+          setBookWords(bList);
           setBookLoaded(true);
         }
       })
@@ -1422,10 +1514,10 @@ function VocabLearnContent() {
     const hasMissing = studySets.some((s) => s.wordIds.some((id) => !wordMap.has(id)));
     if (!hasMissing) return;
     bookFallbackFetchedRef.current = true;
-    fetch("/api/words?scope=books", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((bJson) => {
-        if (bJson?.words) setBookWords(bJson.words as Word[]);
+    fetchBookWordsCached()
+      .then((list) => {
+        setBookWords(list);
+        setBookLoaded(true);
       })
       .catch(() => {
         // bỏ qua
@@ -1544,7 +1636,6 @@ function VocabLearnContent() {
       .filter((w): w is Word => !!w);
     const qMode = params.get("mode");
     const rafId = requestAnimationFrame(() => {
-      setSelectedSetId(targetSet.id);
       if (
         (qMode === "flashcards" ||
           qMode === "learn" ||
@@ -1773,10 +1864,10 @@ function VocabLearnContent() {
                     `/vocab?tab=books&book=${encodeURIComponent(bookModuleQuery!.source)}`,
                     { scroll: false }
                   )
-                : setSelectedSetId(null)
+                : closeStudySet()
             }
             onOpenFolder={(fId) => {
-              setSelectedSetId(null);
+              closeStudySet(true);
               setActiveFolderId(fId);
             }}
             onStartFlashcards={() =>
@@ -1826,7 +1917,7 @@ function VocabLearnContent() {
                 )
               ) {
                 deleteStudySet(activeDetailSet.id);
-                setSelectedSetId(null);
+                closeStudySet(true);
               }
             }}
           />
@@ -1846,7 +1937,7 @@ function VocabLearnContent() {
                   <CalendarClock size={20} className="shrink-0 text-brand-hover" />
                   {isAdmin && dueSetCount === 0
                     ? "Theo dõi lịch ôn học phần"
-                    : "Học phần cần ôn hôm nay"}
+                    : "Ôn lại"}
                 </h2>
                 {dueSetCount > 0 && (
                   <span className="whitespace-nowrap rounded-full bg-rose-500/15 px-2.5 py-0.5 text-xs font-bold text-rose-700 dark:text-rose-300">
@@ -1854,11 +1945,11 @@ function VocabLearnContent() {
                   </span>
                 )}
               </div>
-              <p className="mt-0.5 text-xs text-muted">
-                {isAdmin
-                  ? "Theo dõi tối đa 5 học phần học gần nhất · Ưu tiên nhắc học phần đã học lâu nhất trước."
-                  : "Các học phần được gợi ý ôn lại để nhớ lâu hơn."}
-              </p>
+              {isAdmin && (
+                <p className="mt-0.5 text-xs text-muted">
+                  Theo dõi tối đa 5 học phần học gần nhất · Ưu tiên nhắc học phần đã học lâu nhất trước.
+                </p>
+              )}
             </div>
 
             {isAdmin && (
@@ -1944,111 +2035,118 @@ function VocabLearnContent() {
               </div>
             ) : (
               <div className="mt-4 rounded-2xl bg-bg/70 px-4 py-4 text-xs text-muted">
-                Chưa có học phần nào được học gần đây. Hãy bấm <b>Lật thẻ</b> hoặc <b>Luyện tập</b> ở một học phần bên dưới — sau khi học xong hệ thống sẽ tự xếp lịch ôn lại tại đây.
+                Chưa có học phần nào được học gần đây. Hãy bấm <b>Flashcard</b> hoặc <b>Luyện tập</b> ở một học phần bên dưới — sau khi học xong hệ thống sẽ tự xếp lịch ôn lại tại đây.
               </div>
             )
           ) : (
-            <div className="mt-4 space-y-2.5">
-              {visibleQueue.map((s, index) => {
-                const setWords = s.wordIds
-                  .map((id) => wordMap.get(id))
-                  .filter((w): w is Word => !!w);
-                const status = getStudySetReviewStatus(s, recentSetIds, nowMs);
-                const setFolder = s.folderId ? folderMap.get(s.folderId) : null;
-                return (
-                  <div
-                    key={s.id}
-                    className={`flex flex-col gap-3 rounded-2xl px-4 py-3.5 shadow-sm shadow-slate-900/5 transition hover:shadow-md dark:shadow-black/20 sm:flex-row sm:items-center sm:justify-between ${
-                      status.isDue ? "bg-brand/5" : "bg-bg/70"
-                    }`}
-                  >
-                    <div className="flex min-w-0 flex-1 items-start gap-3">
-                      <span
-                        className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-xs font-bold ${
-                          status.isDue
-                            ? "bg-brand text-white"
-                            : "bg-card text-muted"
-                        }`}
-                      >
-                        {isAdmin ? `#${index + 1}` : <Layers size={14} />}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="break-words font-bold text-ink">{s.title}</span>
-                          {isAdmin ? (
-                            <span
-                              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                                status.isDue
-                                  ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
-                                  : "bg-sky-500/15 text-sky-700 dark:text-sky-300"
-                              }`}
-                            >
-                              <Clock size={11} /> {status.badgeText}
-                            </span>
-                          ) : status.isDue ? (
-                            <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-bold text-rose-700 dark:text-rose-300">
-                              <Clock size={11} /> Cần ôn
-                            </span>
-                          ) : null}
-                          {setFolder && (
-                            <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-card px-2 py-0.5 text-[10px] font-semibold text-muted">
-                              <Folder size={10} className="shrink-0" />
-                              <span className="truncate">{setFolder.name}</span>
-                            </span>
-                          )}
-                        </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted">
-                          <span>{setWords.length} thẻ</span>
-                          {isAdmin && status.lastStudiedLabel && <span>{status.lastStudiedLabel}</span>}
-                          {isAdmin && typeof s.lastScore === "number" && (
-                            <span>Lần trước: {s.lastScore}%</span>
-                          )}
-                          {isAdmin && (s.reviewLevel ?? 0) > 0 && (
-                            <span>Mức {s.reviewLevel}/5</span>
-                          )}
+            <div className="mt-4">
+              <HorizontalCarousel
+                itemCount={visibleQueue.length}
+                showDots
+                stepMode="card"
+                ariaLabel="Ôn lại"
+              >
+                {visibleQueue.map((s, index) => {
+                  const setWords = s.wordIds
+                    .map((id) => wordMap.get(id))
+                    .filter((w): w is Word => !!w);
+                  const status = getStudySetReviewStatus(s, recentSetIds, nowMs);
+                  const setFolder = s.folderId ? folderMap.get(s.folderId) : null;
+                  return (
+                    <div
+                      key={s.id}
+                      className={`flex w-[88%] shrink-0 snap-start flex-col justify-between gap-3 rounded-2xl px-4 py-3.5 shadow-sm shadow-slate-900/5 transition hover:shadow-md dark:shadow-black/20 sm:w-[360px] ${
+                        status.isDue ? "bg-brand/5" : "bg-bg/70"
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-start gap-3">
+                        <span
+                          className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-xs font-bold ${
+                            status.isDue
+                              ? "bg-brand text-white"
+                              : "bg-card text-muted"
+                          }`}
+                        >
+                          {isAdmin ? `#${index + 1}` : <QuizletSetIcon size={15} />}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="line-clamp-2 break-words font-bold text-ink">{s.title}</span>
+                            {isAdmin ? (
+                              <span
+                                className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                                  status.isDue
+                                    ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                                    : "bg-sky-500/15 text-sky-700 dark:text-sky-300"
+                                }`}
+                              >
+                                <Clock size={11} /> {status.badgeText}
+                              </span>
+                            ) : status.isDue ? (
+                              <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-bold text-rose-700 dark:text-rose-300">
+                                <Clock size={11} /> Cần ôn
+                              </span>
+                            ) : null}
+                            {setFolder && (
+                              <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-card px-2 py-0.5 text-[10px] font-semibold text-muted">
+                                <Folder size={10} className="shrink-0" />
+                                <span className="truncate">{setFolder.name}</span>
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted">
+                            <span>{setWords.length} thẻ</span>
+                            {isAdmin && status.lastStudiedLabel && <span>{status.lastStudiedLabel}</span>}
+                            {isAdmin && typeof s.lastScore === "number" && (
+                              <span>Lần trước: {s.lastScore}%</span>
+                            )}
+                            {isAdmin && (s.reviewLevel ?? 0) > 0 && (
+                              <span>Mức {s.reviewLevel}/5</span>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:shrink-0 sm:items-center">
-                      <button
-                        type="button"
-                        disabled={setWords.length === 0}
-                        onClick={() =>
-                          setActiveSession({
-                            mode: "learn",
-                            id: s.id,
-                            title: s.title,
-                            words: setWords,
-                          })
-                        }
-                        className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-xs font-bold shadow-xs transition disabled:opacity-40 ${
-                          status.isDue
-                            ? "bg-brand text-white hover:bg-brand-hover hover:text-bg"
-                            : "bg-card text-ink hover:bg-brand hover:text-white"
-                        }`}
-                      >
-                        <Sparkles size={13} /> Luyện tập
-                      </button>
-                      <button
-                        type="button"
-                        disabled={setWords.length === 0}
-                        onClick={() =>
-                          setActiveSession({
-                            mode: "flashcards",
-                            id: s.id,
-                            title: s.title,
-                            words: setWords,
-                          })
-                        }
-                        className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 py-2 text-xs font-bold text-muted shadow-xs transition hover:text-ink hover:shadow-sm disabled:opacity-40"
-                      >
-                        <Layers size={13} /> Lật thẻ
-                      </button>
+                      <div className="grid w-full grid-cols-2 gap-2 pt-1">
+                        <button
+                          type="button"
+                          disabled={setWords.length === 0}
+                          onClick={() =>
+                            setActiveSession({
+                              mode: "learn",
+                              id: s.id,
+                              title: s.title,
+                              words: setWords,
+                            })
+                          }
+                          className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-xs font-bold shadow-xs transition disabled:opacity-40 ${
+                            status.isDue
+                              ? "bg-brand text-white hover:bg-brand-hover hover:text-bg"
+                              : "bg-card text-ink hover:bg-brand hover:text-white"
+                          }`}
+                        >
+                          <Sparkles size={13} /> Luyện tập
+                        </button>
+                        <button
+                          type="button"
+                          disabled={setWords.length === 0}
+                          onClick={() =>
+                            setActiveSession({
+                              mode: "flashcards",
+                              id: s.id,
+                              title: s.title,
+                              words: setWords,
+                            })
+                          }
+                          className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3.5 py-2 text-xs font-bold text-muted shadow-xs transition hover:text-ink hover:shadow-sm disabled:opacity-40"
+                        >
+                          <QuizletSetIcon size={14} /> Flashcard
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </HorizontalCarousel>
             </div>
           )}
         </section>
@@ -2128,7 +2226,7 @@ function VocabLearnContent() {
             <h2 className="text-[32px] font-bold leading-tight">Học phần của bạn</h2>
             {isAdmin && (
               <p className="mt-0.5 text-xs text-muted">
-                Sắp xếp học phần theo thư mục giống Quizlet để luyện Flashcards và chuyển vào Ôn tập.
+                Sắp xếp học phần theo thư mục để luyện Flashcards và chuyển vào Ôn tập.
               </p>
             )}
           </div>
@@ -2159,8 +2257,8 @@ function VocabLearnContent() {
             {activeTab !== "books" && (
               <div className="flex items-center justify-between gap-3 rounded-2xl border border-line/70 bg-card px-4 py-3 shadow-sm shadow-slate-900/5 dark:shadow-black/20">
                 <div className="flex min-w-0 items-center gap-3">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-brand-hover">
-                    <Layers size={18} strokeWidth={1.8} />
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#eaf4ff] text-[#0077cc] dark:bg-brand/15 dark:text-brand-hover">
+                    <QuizletSetIcon size={20} />
                   </span>
                   <span className="truncate text-sm font-bold text-ink">
                     Tạo bộ thẻ ghi nhớ
@@ -2189,7 +2287,7 @@ function VocabLearnContent() {
                     activeTab === "sets" ? "text-brand-hover" : "text-muted hover:text-ink"
                   }`}
                 >
-                  <Layers size={15} className="shrink-0 sm:h-4 sm:w-4" /> Học phần ({studySets.length})
+                  <QuizletSetIcon size={16} className="shrink-0" /> Học phần ({studySets.length})
                   {activeTab === "sets" && (
                     <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-brand-hover" />
                   )}
@@ -2367,7 +2465,7 @@ function VocabLearnContent() {
               <FolderPlus size={40} strokeWidth={1.3} className="mx-auto text-brand-hover" />
               <div className="mt-3 text-lg font-bold">Chưa có thư mục nào</div>
               <p className="mx-auto mt-1 max-w-md text-sm text-muted">
-                Tạo thư mục để gom các học phần cùng chủ đề (ví dụ: Reading, Writing Task 1, Environment...) giống Quizlet.
+                Tạo thư mục để gom các học phần cùng chủ đề (ví dụ: Reading, Writing Task 1, Environment...).
               </p>
               <button
                 type="button"
@@ -2476,10 +2574,10 @@ function VocabLearnContent() {
           </div>
         ) : studySets.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-line bg-card p-10 text-center">
-            <Layers size={40} strokeWidth={1.3} className="mx-auto text-brand-hover" />
+            <QuizletSetIcon size={40} className="mx-auto text-[#0077cc] dark:text-brand-hover" />
             <div className="mt-3 text-lg font-bold">Chưa có học phần nào</div>
             <p className="mx-auto mt-1 max-w-md text-sm text-muted">
-              Hãy tự tạo học phần từ những từ muốn học trong Kho từ vựng (hoặc nhập từ mới) để ôn tập kiểu Quizlet.
+              Hãy tự tạo học phần từ những từ muốn học (hoặc nhập từ mới) để ôn tập hiệu quả.
             </p>
             <button
               type="button"
@@ -2509,13 +2607,13 @@ function VocabLearnContent() {
                   tabIndex={0}
                   onClick={() => {
                     setOpenMenuSetId(null);
-                    setSelectedSetId(s.id);
+                    openStudySet(s.id);
                   }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
                       setOpenMenuSetId(null);
-                      setSelectedSetId(s.id);
+                      openStudySet(s.id);
                     }
                   }}
                   className={`group relative flex cursor-pointer flex-col justify-between rounded-2xl border border-transparent bg-transparent p-4 text-left transition hover:border-line hover:bg-card ${
@@ -2524,8 +2622,8 @@ function VocabLearnContent() {
                 >
                   <div className="flex items-start justify-between gap-2.5">
                     <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-card text-brand-hover transition group-hover:bg-bg">
-                        <Layers size={20} strokeWidth={1.6} />
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#eaf4ff] text-[#0077cc] transition dark:bg-brand/15 dark:text-brand-hover">
+                        <QuizletSetIcon size={22} />
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="break-words text-base font-bold text-ink">

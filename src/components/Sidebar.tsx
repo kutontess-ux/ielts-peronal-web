@@ -4,11 +4,12 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  BarChart3, Bell, BookOpen, Eye, Home, Layers, LogIn, LogOut, Menu, Newspaper, PenLine, Repeat, Shield, Target, X,
+  BarChart3, Bell, BookOpen, ChevronRight, Eye, Folder, Home, Layers, LogIn, LogOut, Newspaper, PenLine, Repeat, Settings, Shield,
   type LucideIcon,
 } from "lucide-react";
 import {
   DUE_EVENT,
+  fetchDueSummaryCached,
   isNotifSeenToday,
   markNotifSeenToday,
   NOTIF_SEEN_EVENT,
@@ -19,13 +20,20 @@ import { useMe, type MeInfo } from "@/lib/use-me";
 import ThemeToggle from "@/components/ThemeToggle";
 import { VoiceSettingsButton } from "@/components/VoiceSettingsModal";
 import { BrandLogo } from "@/components/BrandLogo";
+import { SettingsModal } from "@/components/SettingsModal";
+import { UserAvatar } from "@/components/UserAvatar";
 
-type Item = { href: string; label: string; icon: LucideIcon; exact?: boolean; badge?: number; soon?: boolean };
+type Item = { href: string; label: string; icon: LucideIcon; exact?: boolean; badge?: number; soon?: boolean; soonLabel?: string };
 
 const SKILLS: Item[] = [
   { href: "/reading", label: "Reading", icon: BookOpen },
   { href: "/writing", label: "Writing", icon: PenLine },
   { href: "/writing/stats", label: "Thống kê Writing", icon: BarChart3 },
+];
+
+const SKILLS_DEV: Item[] = [
+  { href: "/reading", label: "Reading", icon: BookOpen, soon: true, soonLabel: "Đang phát triển" },
+  { href: "/writing", label: "Writing", icon: PenLine, soon: true, soonLabel: "Đang phát triển" },
 ];
 
 function NavLink({
@@ -37,19 +45,33 @@ function NavLink({
   path: string;
   onClick?: () => void;
 }) {
-  const active = item.exact
+  const active = !item.soon && (item.exact
     ? path === item.href
     : item.href === "/writing"
     ? path === "/writing" || (path.startsWith("/writing/") && !path.startsWith("/writing/stats"))
-    : path.startsWith(item.href);
+    : path.startsWith(item.href));
   const Icon = item.icon;
+  if (item.soon) {
+    return (
+      <div
+        aria-disabled="true"
+        className="flex cursor-not-allowed items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold text-muted opacity-65"
+      >
+        <Icon size={19} strokeWidth={1.6} />
+        <span className="flex-1 truncate">{item.label}</span>
+        <span className="shrink-0 rounded bg-line px-1.5 py-0.5 text-[10px] font-semibold text-muted">
+          {item.soonLabel || "Đang phát triển"}
+        </span>
+      </div>
+    );
+  }
   return (
     <Link
       href={item.href}
       onClick={onClick}
       className={`flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold transition ${
         active ? "bg-card text-ink shadow-xs dark:shadow-none" : "text-muted hover:bg-card/60 hover:text-ink"
-      } ${item.soon ? "opacity-60" : ""}`}
+      }`}
     >
       <Icon size={19} strokeWidth={1.6} />
       <span className="flex-1 truncate">{item.label}</span>
@@ -58,7 +80,6 @@ function NavLink({
           {item.badge > 99 ? "99+" : item.badge}
         </span>
       ) : null}
-      {item.soon && <span className="rounded bg-line px-1.5 py-0.5 text-[10px] uppercase">sắp có</span>}
     </Link>
   );
 }
@@ -66,6 +87,7 @@ function NavLink({
 function UserFooter({
   me,
   meLoaded,
+  isAccountActive,
   signingOut,
   previewAsUser,
   onTogglePreview,
@@ -73,6 +95,7 @@ function UserFooter({
 }: {
   me: MeInfo | null;
   meLoaded: boolean;
+  isAccountActive: boolean;
   signingOut: boolean;
   previewAsUser: boolean;
   onTogglePreview: () => void;
@@ -97,20 +120,40 @@ function UserFooter({
 
   return (
     <div className="rounded-xl border border-line/60 bg-card p-3 text-xs dark:border-transparent">
-      <div className="flex items-center justify-between gap-2">
-        <span className="truncate font-bold text-ink">{displayName}</span>
-        <span
-          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-            me.isAdmin
-              ? "bg-brand/15 text-brand-hover"
-              : "bg-line text-muted"
-          }`}
-        >
-          {me.isAdmin ? "Admin" : "Thành viên"}
-        </span>
-      </div>
-      <div className="mt-0.5 truncate text-[11px] text-muted">{me.profile.email}</div>
-      <div className="mt-1.5 text-[11px] font-medium text-muted">{quotaText}</div>
+      <Link
+        href="/account"
+        title="Cấu hình tài khoản"
+        className={`group -mx-1.5 -mt-1.5 flex items-center gap-2.5 rounded-lg p-1.5 transition ${
+          isAccountActive ? "bg-bg text-ink" : "hover:bg-bg/80"
+        }`}
+      >
+        <UserAvatar
+          avatarUrl={me.profile.avatar_url}
+          name={displayName}
+          email={me.profile.email}
+          size="sm"
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <span className="truncate font-bold text-ink">{displayName}</span>
+            <span
+              className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
+                me.isAdmin
+                  ? "bg-brand/15 text-brand-hover"
+                  : "bg-line text-muted"
+              }`}
+            >
+              {me.isAdmin ? "Admin" : "Thành viên"}
+            </span>
+          </div>
+          <div className="mt-0.5 truncate text-[11px] text-muted">{me.profile.email}</div>
+        </div>
+        <ChevronRight
+          size={15}
+          className="shrink-0 text-muted transition group-hover:translate-x-0.5 group-hover:text-ink"
+        />
+      </Link>
+      <div className="mt-2 text-[11px] font-medium text-muted">{quotaText}</div>
       {me.isAdmin && (
         <button
           type="button"
@@ -145,9 +188,9 @@ export default function Sidebar() {
   const [dueCount, setDueCount] = useState(0);
   const [notifSeen, setNotifSeen] = useState(true);
   const [notifyReviewDue, setNotifyReviewDue] = useState(true);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
-  const { me, meLoaded, previewAsUser, togglePreviewAsUser, clearMe } = useMe({ skip: isAuthPage });
+  const { me, meLoaded, isAdmin, previewAsUser, togglePreviewAsUser, clearMe } = useMe({ skip: isAuthPage });
 
   // Chỉ cập nhật trạng thái đã xem thông báo khi đổi route
   useEffect(() => {
@@ -169,14 +212,9 @@ export default function Sidebar() {
     let active = true;
 
     const fetchDue = async () => {
-      try {
-        const r = await fetch("/api/reviews", { cache: "no-store" });
-        if (r.ok && active) {
-          const j = await r.json();
-          setDueCount(j.dueCount ?? 0);
-        }
-      } catch {
-        // bỏ qua lỗi mạng tạm thời
+      const summary = await fetchDueSummaryCached();
+      if (active && summary.ok) {
+        setDueCount(summary.dueCount);
       }
     };
 
@@ -262,100 +300,14 @@ export default function Sidebar() {
 
   const MOBILE_TABS: Item[] = [
     { href: "/", label: "Trang chủ", icon: Home, exact: true },
-    { href: "/vocab", label: "Thẻ nhớ", icon: Layers, exact: true },
+    { href: "/vocab", label: "Thư mục", icon: Folder, exact: true },
     { href: "/vocab/review", label: "Ôn tập", icon: Repeat, badge: dueCount },
-    { href: "/reading", label: "Reading", icon: BookOpen },
-    { href: "/writing", label: "Writing", icon: PenLine },
   ];
 
   return (
     <>
-      {/* Header trên điện thoại */}
-      <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-line bg-bg/95 px-3 py-2.5 backdrop-blur sm:px-4 sm:py-3 md:hidden">
-        <Link href="/" className="min-w-0 shrink text-base font-bold tracking-tight sm:text-lg">
-          <BrandLogo iconClassName="h-6 w-6 sm:h-7 sm:w-7" textClassName="text-inherit" />
-        </Link>
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          {meLoaded && !me && (
-            <Link
-              href="/login"
-              className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-brand px-2 py-1.5 text-[11px] font-bold text-white sm:px-2.5 sm:text-xs"
-            >
-              <LogIn size={13} />
-              <span>Đăng nhập</span>
-            </Link>
-          )}
-          <ThemeToggle variant="icon" />
-          <VoiceSettingsButton variant="icon" />
-          <Link
-            href="/notifications"
-            className="relative rounded-xl border border-line bg-card p-2 text-muted hover:text-ink"
-            aria-label="Thông báo"
-          >
-            <Bell size={18} />
-            {notifBadge > 0 && (
-              <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-bg">
-                {notifBadge}
-              </span>
-            )}
-          </Link>
-          <button
-            onClick={() => setMobileMenuOpen(true)}
-            className="rounded-xl border border-line bg-card p-2 text-muted hover:text-ink"
-            aria-label="Mở menu"
-          >
-            <Menu size={18} />
-          </button>
-        </div>
-      </header>
-
-      {/* Drawer menu đầy đủ trên điện thoại */}
-      {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 flex md:hidden">
-          <div className="fixed inset-0 bg-black/70" onClick={() => setMobileMenuOpen(false)} />
-          <div className="relative z-10 flex h-full w-72 flex-col gap-1 overflow-y-auto border-r border-line bg-bg p-4">
-            <div className="mb-3 flex items-center justify-between px-2">
-              <span className="text-lg font-bold">
-                <BrandLogo iconClassName="w-7 h-7" textClassName="text-inherit" />
-              </span>
-              <button
-                onClick={() => setMobileMenuOpen(false)}
-                className="rounded-lg p-1.5 text-muted hover:bg-card hover:text-ink"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            {MAIN.map((i) => (
-              <NavLink key={i.href} item={i} path={path} onClick={() => setMobileMenuOpen(false)} />
-            ))}
-            <div className="my-2 border-t border-line" />
-            <div className="px-3 pb-1 text-xs font-semibold text-muted">Từ vựng</div>
-            {LIBRARY.map((i) => (
-              <NavLink key={i.href} item={i} path={path} onClick={() => setMobileMenuOpen(false)} />
-            ))}
-            <div className="my-2 border-t border-line" />
-            <div className="px-3 pb-1 text-xs font-semibold text-muted">Kỹ năng</div>
-            {SKILLS.map((i) => (
-              <NavLink key={i.href} item={i} path={path} onClick={() => setMobileMenuOpen(false)} />
-            ))}
-            <div className="mt-auto space-y-2.5 pt-3">
-              <VoiceSettingsButton className="w-full justify-center" />
-              <ThemeToggle variant="switch" />
-              <UserFooter
-                me={me}
-                meLoaded={meLoaded}
-                signingOut={signingOut}
-                previewAsUser={previewAsUser}
-                onTogglePreview={togglePreviewAsUser}
-                onSignOut={handleSignOut}
-              />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Thanh điều hướng dưới cùng trên điện thoại */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid w-full max-w-[100vw] grid-cols-5 border-t border-line bg-bg px-1 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:hidden">
+      {/* Thanh điều hướng dưới cùng trên điện thoại (chỉ icon giống Quizlet) */}
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid w-full max-w-[100vw] grid-cols-4 border-t border-line/80 bg-card/95 px-2 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur md:hidden">
         {MOBILE_TABS.map((tab) => {
           const active = tab.exact ? path === tab.href : path.startsWith(tab.href);
           const Icon = tab.icon;
@@ -363,23 +315,56 @@ export default function Sidebar() {
             <Link
               key={tab.href}
               href={tab.href}
-              className={`relative flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 py-1 text-[11px] font-semibold transition ${
-                active ? "text-brand-hover" : "text-muted"
+              aria-label={tab.label}
+              title={tab.label}
+              className={`relative flex min-w-0 items-center justify-center rounded-xl py-2 transition ${
+                active ? "text-brand dark:text-brand-hover" : "text-muted"
               }`}
             >
               <div className="relative">
-                <Icon size={19} strokeWidth={active ? 2 : 1.6} />
+                <Icon size={26} strokeWidth={active ? 2.2 : 1.85} />
                 {tab.badge && tab.badge > 0 ? (
-                  <span className="absolute -right-2.5 -top-1 rounded-full bg-brand px-1.5 text-[9px] font-bold text-white">
+                  <span className="absolute -right-2.5 -top-1.5 rounded-full bg-brand px-1.5 text-[10px] font-bold text-white">
                     {tab.badge}
                   </span>
                 ) : null}
               </div>
-              <span className="max-w-full truncate">{tab.label}</span>
             </Link>
           );
         })}
+
+        <button
+          type="button"
+          onClick={() => setSettingsOpen(true)}
+          className={`relative flex min-w-0 items-center justify-center rounded-xl py-2 transition ${
+            settingsOpen ? "text-brand dark:text-brand-hover" : "text-muted"
+          }`}
+          aria-label="Cài đặt"
+          title="Cài đặt"
+        >
+          <div className="relative">
+            <Settings size={26} strokeWidth={settingsOpen ? 2.2 : 1.85} />
+            {notifBadge > 0 && (
+              <span className="absolute -right-1 -top-0.5 h-2.5 w-2.5 rounded-full bg-rose-500 ring-2 ring-card" />
+            )}
+          </div>
+        </button>
       </nav>
+
+      <SettingsModal
+        isOpen={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        dueCount={dueCount}
+        notifBadge={notifBadge}
+        notifyReviewDue={notifyReviewDue}
+        onNotifyChange={setNotifyReviewDue}
+        me={me}
+        meLoaded={meLoaded}
+        signingOut={signingOut}
+        previewAsUser={previewAsUser}
+        onTogglePreview={togglePreviewAsUser}
+        onSignOut={handleSignOut}
+      />
 
       {/* Sidebar cố định trên PC */}
       <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col gap-1 overflow-y-auto border-r border-line bg-bg p-3 md:flex">
@@ -394,20 +379,15 @@ export default function Sidebar() {
 
         <div className="my-3 border-t border-line" />
         <div className="px-3 pb-1 text-xs font-semibold text-muted">Kỹ năng</div>
-        {SKILLS.map((i) => <NavLink key={i.href} item={i} path={path} />)}
+        {(isAdmin ? SKILLS : SKILLS_DEV).map((i) => <NavLink key={i.href} item={i} path={path} />)}
 
         <div className="mt-auto space-y-2.5 pt-3">
           <VoiceSettingsButton className="w-full justify-center" />
           <ThemeToggle variant="switch" />
-          <div className="rounded-xl border border-line/60 bg-card p-3 text-xs text-muted dark:border-transparent">
-            <div className="mb-1 flex items-center gap-2 font-bold text-ink">
-              <Target size={16} strokeWidth={1.75} /> Mục tiêu: Band 6.5
-            </div>
-            IELTS Academic
-          </div>
           <UserFooter
             me={me}
             meLoaded={meLoaded}
+            isAccountActive={path.startsWith("/account")}
             signingOut={signingOut}
             previewAsUser={previewAsUser}
             onTogglePreview={togglePreviewAsUser}

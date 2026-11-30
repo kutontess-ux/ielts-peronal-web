@@ -3,16 +3,17 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ArrowLeft, ArrowLeftRight, ArrowRight, CalendarClock, Check, Home, PartyPopper,
+  ArrowLeft, ArrowLeftRight, ArrowRight, CalendarClock, Check, PartyPopper,
   Pause, Play, Repeat, RotateCcw, Shuffle, Sparkles, Star, Undo2, Volume2, X,
 } from "lucide-react";
-import { levelColor, type Word } from "@/lib/mock";
+import { type Word } from "@/lib/mock";
 import { enrollWordsInSrs, SRS_SOURCE_PRIORITY } from "@/lib/srs";
 import { notifyDueUpdated } from "@/lib/due-events";
 import { recordStudySetSession, type StudySetReviewResult } from "@/lib/study-sets";
 import { clearStudyDraft, loadStudyDraft, saveStudyDraft } from "@/lib/study-drafts";
 import {
   getTtsSettings,
+  playCompletionSound,
   saveTtsSettings,
   speakVietnamese,
   speakWord,
@@ -99,8 +100,15 @@ export default function Flashcards({
   const [autoplayReadVi, setAutoplayReadVi] = useState(() => getTtsSettings().autoplayReadVi);
   const [star, setStar] = useState<Record<number, boolean>>(() => initialDraft?.star ?? {});
   const [history, setHistory] = useState<HistoryEntry[]>(() => initialDraft?.history ?? []);
-  const [srsMsg, setSrsMsg] = useState("");
   const [reviewSchedule, setReviewSchedule] = useState<StudySetReviewResult | null>(null);
+
+  // Touch swipe state (chỉ kích hoạt trên thiết bị cảm ứng như Android/iOS, PC giữ nguyên)
+  const [swipeX, setSwipeX] = useState(0);
+  const [swipeLeaving, setSwipeLeaving] = useState<"left" | "right" | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const touchStartRef = useRef<{ x: number; y: number; time: number; locked: "h" | "v" | null } | null>(null);
+  const suppressClickRef = useRef(false);
+  const swipeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const onSettingsChanged = (e: Event) => {
@@ -145,22 +153,15 @@ export default function Flashcards({
   const syncDeckToSrs = useCallback(async (wordList: Word[]) => {
     try {
       const ids = wordList.map((w) => w.id);
-      const res = await enrollWordsInSrs(ids, {
+      await enrollWordsInSrs(ids, {
         priority: SRS_SOURCE_PRIORITY.USER,
         candidateWords: wordList,
       });
       notifyDueUpdated();
-      setSrsMsg(
-        res.enrolled > 0
-          ? isAdmin && res.deferred > 0
-            ? `Đã chuyển ${res.enrolled} từ vào Ôn tập (${res.deferred} từ mới được dời sang từ ${res.scheduledFromDay ?? "ngày sau"} vì hôm nay đã đủ chỉ tiêu — nên ôn hết từ cũ trước)`
-            : `Đã chuyển ${res.enrolled} từ mới vào Ôn tập`
-          : "Các từ trong học phần này đã nằm sẵn trong Ôn tập"
-      );
     } catch {
       // bỏ qua nếu chưa kết nối DB
     }
-  }, [isAdmin]);
+  }, []);
 
   const mark = useCallback(
     (status: HistoryStatus) => {
@@ -180,6 +181,7 @@ export default function Flashcards({
       setFlipped(false);
       setIdx(nextIdx);
       if (nextIdx >= deck.length) {
+        playCompletionSound();
         const knownCount = nextHistory.filter((h) => h.status === "known").length;
         const unknownCount = nextHistory.filter((h) => h.status === "unknown").length;
         const totalClassified = knownCount + unknownCount;
@@ -223,18 +225,105 @@ export default function Flashcards({
     setHistory([]);
     setFlipped(false);
     setAutoplay(false);
-    setSrsMsg("");
     setReviewSchedule(null);
   };
 
   const restart = (subset?: Word[]) => {
+    if (swipeTimerRef.current) {
+      clearTimeout(swipeTimerRef.current);
+      swipeTimerRef.current = null;
+    }
+    setSwipeX(0);
+    setSwipeLeaving(null);
+    setIsDragging(false);
     setDeck(subset ?? words);
     setIdx(0);
     setHistory([]);
     setFlipped(false);
     setAutoplay(false);
-    setSrsMsg("");
     setReviewSchedule(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (swipeTimerRef.current) clearTimeout(swipeTimerRef.current);
+    };
+  }, []);
+
+  const SWIPE_THRESHOLD = 90;
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (done || swipeLeaving || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    touchStartRef.current = { x: t.clientX, y: t.clientY, time: Date.now(), locked: null };
+    setIsDragging(false);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    const start = touchStartRef.current;
+    if (!start || swipeLeaving || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+
+    if (!start.locked) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      start.locked = Math.abs(dx) >= Math.abs(dy) ? "h" : "v";
+    }
+
+    if (start.locked === "v") return;
+
+    setIsDragging(true);
+    setSwipeX(dx);
+  };
+
+  const finishSwipe = (dx: number, elapsedMs: number) => {
+    const velocity = elapsedMs > 0 ? Math.abs(dx) / elapsedMs : 0;
+    const passed = Math.abs(dx) >= SWIPE_THRESHOLD || (velocity > 0.45 && Math.abs(dx) >= 45);
+
+    if (passed) {
+      const dir: "right" | "left" = dx > 0 ? "right" : "left";
+      setIsDragging(false);
+      setSwipeLeaving(dir);
+      suppressClickRef.current = true;
+      swipeTimerRef.current = setTimeout(() => {
+        swipeTimerRef.current = null;
+        setSwipeLeaving(null);
+        setSwipeX(0);
+        mark(dir === "right" ? "known" : "unknown");
+        setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 120);
+      }, 180);
+    } else {
+      setIsDragging(false);
+      setSwipeX(0);
+      if (Math.abs(dx) > 10) {
+        suppressClickRef.current = true;
+        setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 180);
+      }
+    }
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start || start.locked !== "h" || swipeLeaving) {
+      setIsDragging(false);
+      setSwipeX(0);
+      return;
+    }
+    const t = e.changedTouches[0];
+    const dx = t ? t.clientX - start.x : swipeX;
+    finishSwipe(dx, Date.now() - start.time);
+  };
+
+  const handleTouchCancel = () => {
+    touchStartRef.current = null;
+    setIsDragging(false);
+    setSwipeX(0);
   };
 
   // Phím tắt giống Quizlet
@@ -305,15 +394,9 @@ export default function Flashcards({
         <p className="mt-2 text-muted">{title} · {deck.length} thẻ</p>
 
         {isAdmin && reviewSchedule && (
-          <div className="mx-auto mt-4 inline-flex flex-wrap items-center justify-center gap-2 rounded-2xl bg-brand/15 px-4 py-2 text-xs font-bold text-brand-hover">
+          <div className="mx-auto mt-3 inline-flex flex-wrap items-center justify-center gap-2 rounded-2xl bg-brand/15 px-4 py-2 text-xs font-bold text-brand-hover">
             <CalendarClock size={15} />
             Đã hẹn tự ôn lại học phần sau {reviewSchedule.intervalDays} ngày (Mức {reviewSchedule.nextLevel}/5)
-          </div>
-        )}
-
-        {srsMsg && (
-          <div className="mx-auto mt-2.5 inline-flex items-center gap-2 rounded-full bg-emerald-500/15 px-4 py-1.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300">
-            <Repeat size={14} /> {srsMsg}
           </div>
         )}
 
@@ -338,56 +421,59 @@ export default function Flashcards({
           </div>
         </div>
 
-        <div className="mt-8 flex flex-wrap justify-center gap-3">
+        <div className="mx-auto mt-6 max-w-md space-y-2.5">
           {unknownList.length > 0 && (
             <button
               onClick={() => restart(unknownList)}
-              className="inline-flex items-center gap-2 rounded-full bg-brand px-6 py-3 text-sm font-bold text-white hover:bg-brand-hover hover:text-bg"
+              className="flex w-full items-center justify-center gap-2 rounded-full bg-brand px-5 py-3 text-sm font-bold text-white transition hover:bg-brand-hover hover:text-bg"
             >
-              <RotateCcw size={16} /> Chỉ học lại {unknownList.length} từ chưa biết
+              <RotateCcw size={16} /> Học lại {unknownList.length} từ chưa biết
             </button>
           )}
-          {onSwitchToLearn && (
+
+          <div className="grid grid-cols-2 gap-2.5">
+            {onSwitchToLearn && (
+              <button
+                type="button"
+                onClick={onSwitchToLearn}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-sm font-bold transition ${
+                  unknownList.length === 0
+                    ? "col-span-2 bg-brand text-white hover:bg-brand-hover hover:text-bg"
+                    : "bg-brand/15 text-brand-hover hover:bg-brand hover:text-white"
+                }`}
+              >
+                <Sparkles size={15} /> Luyện tập
+              </button>
+            )}
+            <Link
+              href="/vocab/review"
+              className="inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-500/15 px-4 py-2.5 text-sm font-bold text-emerald-700 transition hover:bg-emerald-500/25 dark:bg-emerald-400/15 dark:text-emerald-300"
+            >
+              <Repeat size={15} /> Ôn tập
+            </Link>
             <button
-              type="button"
-              onClick={onSwitchToLearn}
-              className="inline-flex items-center gap-2 rounded-full bg-brand/15 px-6 py-3 text-sm font-bold text-brand-hover hover:bg-brand hover:text-white"
+              onClick={() => restart(words)}
+              className="inline-flex items-center justify-center gap-1.5 rounded-full bg-line px-4 py-2.5 text-sm font-bold transition hover:bg-card-hover"
             >
-              <Sparkles size={16} /> Luyện tập (Trắc nghiệm / Gõ từ)
+              <RotateCcw size={15} /> Học lại
             </button>
-          )}
-          <Link
-            href="/vocab/review"
-            className="inline-flex items-center gap-2 rounded-full bg-emerald-500/15 px-6 py-3 text-sm font-bold text-emerald-700 hover:bg-emerald-500/25 dark:bg-emerald-400/15 dark:text-emerald-300"
-          >
-            <Repeat size={16} /> Đi ôn tập
-          </Link>
-          {starredWords.length > 0 && (
             <button
-              onClick={() => restart(starredWords)}
-              className="inline-flex items-center gap-2 rounded-full bg-amber-500/15 px-6 py-3 text-sm font-bold text-amber-700 hover:bg-amber-500/25 dark:bg-yellow-400/20 dark:text-yellow-300 dark:hover:bg-yellow-400/30"
+              onClick={onBack}
+              className={`inline-flex items-center justify-center gap-1.5 rounded-full bg-line px-4 py-2.5 text-sm font-bold transition hover:bg-card-hover ${
+                onSwitchToLearn ? "" : "col-span-2"
+              }`}
             >
-              <Star size={16} /> Học {starredWords.length} từ gắn sao
+              Chọn bộ khác
             </button>
-          )}
-          <button
-            onClick={() => restart(words)}
-            className="inline-flex items-center gap-2 rounded-full bg-line px-6 py-3 text-sm font-bold hover:bg-card-hover"
-          >
-            <RotateCcw size={16} /> Học lại toàn bộ
-          </button>
-          <button
-            onClick={onBack}
-            className="inline-flex items-center gap-2 rounded-full bg-line px-6 py-3 text-sm font-bold hover:bg-card-hover"
-          >
-            Chọn bộ khác
-          </button>
-          <Link
-            href="/"
-            className="inline-flex items-center gap-2 rounded-full bg-bg px-6 py-3 text-sm font-bold text-muted hover:text-ink"
-          >
-            <Home size={16} /> Về Trang chủ
-          </Link>
+            {starredWords.length > 0 && (
+              <button
+                onClick={() => restart(starredWords)}
+                className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-full bg-amber-500/15 px-4 py-2.5 text-sm font-bold text-amber-700 transition hover:bg-amber-500/25 dark:bg-yellow-400/20 dark:text-yellow-300 dark:hover:bg-yellow-400/30"
+              >
+                <Star size={15} /> Học {starredWords.length} từ gắn sao
+              </button>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -510,94 +596,123 @@ export default function Flashcards({
         <div className="h-full bg-brand-hover transition-all" style={{ width: `${(idx / Math.max(1, deck.length)) * 100}%` }} />
       </div>
 
-      {/* Thẻ lật 3D (tự giãn chiều cao khi thu nhỏ màn hình) */}
-      <div
-        role="button"
-        tabIndex={0}
-        aria-pressed={flipped}
-        className="cursor-pointer select-none focus:outline-none"
-        style={{ perspective: 1500 }}
-        onClick={() => setFlipped((f) => !f)}
-      >
-        <div
-          className="grid transition-transform duration-500"
-          style={{ transformStyle: "preserve-3d", transform: flipped ? "rotateX(180deg)" : "rotateX(0deg)" }}
-        >
+      {/* Thẻ lật 3D (tự giãn chiều cao khi thu nhỏ màn hình; hỗ trợ vuốt trái/phải trên màn hình cảm ứng) */}
+      {(() => {
+        const swipeDir = swipeLeaving ?? (swipeX > 16 ? "right" : swipeX < -16 ? "left" : null);
+        const swipeProgress = swipeLeaving ? 1 : Math.min(1, Math.abs(swipeX) / SWIPE_THRESHOLD);
+        const cardTransform =
+          swipeLeaving === "right"
+            ? "translateX(120%) rotate(14deg)"
+            : swipeLeaving === "left"
+            ? "translateX(-120%) rotate(-14deg)"
+            : swipeX !== 0
+            ? `translateX(${swipeX}px) rotate(${Math.max(-12, Math.min(12, swipeX * 0.04))}deg)`
+            : undefined;
+
+        return (
           <div
-            className={`col-start-1 row-start-1 flex min-h-[320px] flex-col justify-between rounded-3xl border border-line bg-card p-5 shadow-xl sm:min-h-[380px] sm:p-8 ${
-              flipped ? "pointer-events-none" : ""
-            }`}
-            style={{ backfaceVisibility: "hidden", transform: "rotateX(0deg)" }}
+            role="button"
+            tabIndex={0}
+            aria-pressed={flipped}
+            className="relative cursor-pointer select-none touch-pan-y focus:outline-none"
+            style={{
+              perspective: 1500,
+              transform: cardTransform,
+              opacity: swipeLeaving ? 0 : 1,
+              transition: isDragging
+                ? "none"
+                : "transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease",
+            }}
+            onTouchStart={handleTouchStart}
+            onTouchMove={handleTouchMove}
+            onTouchEnd={handleTouchEnd}
+            onTouchCancel={handleTouchCancel}
+            onClick={() => {
+              if (suppressClickRef.current) return;
+              setFlipped((f) => !f);
+            }}
           >
-            <div className="flex items-center justify-between gap-2 text-muted">
-              <span className={`rounded-full px-3 py-1 text-xs font-bold ${levelColor[card.level]}`}>
-                {card.level} · {card.topic}
-              </span>
-              <div className="flex gap-3" onClick={(e) => e.stopPropagation()}>
-                <button type="button" title="Phát âm (A)" onClick={() => speak(card.word)} className="hover:text-ink">
-                  <Volume2 size={21} strokeWidth={1.6} />
-                </button>
-                <button type="button" title="Gắn sao (S)" onClick={() => setStar((s) => ({ ...s, [card.id]: !s[card.id] }))} className="hover:text-ink">
-                  <Star size={21} strokeWidth={1.6} className={star[card.id] ? "fill-amber-400 text-amber-400 dark:fill-yellow-300 dark:text-yellow-300" : ""} />
-                </button>
+            {swipeDir && (
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-0 z-20 flex items-start rounded-3xl border-2 p-5 transition-opacity duration-75 ${
+                  swipeDir === "right"
+                    ? "justify-start border-emerald-500/80 bg-emerald-500/10"
+                    : "justify-end border-orange-500/80 bg-orange-500/10"
+                }`}
+                style={{ opacity: Math.max(0.25, swipeProgress) }}
+              >
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-bold shadow-sm ${
+                    swipeDir === "right"
+                      ? "bg-emerald-500 text-white"
+                      : "bg-orange-500 text-white"
+                  }`}
+                >
+                  {swipeDir === "right" ? (
+                    <>
+                      <Check size={16} strokeWidth={2.5} /> Đã biết
+                    </>
+                  ) : (
+                    <>
+                      <X size={16} strokeWidth={2.5} /> Chưa biết
+                    </>
+                  )}
+                </span>
+              </div>
+            )}
+
+            <div
+              className="grid transition-transform duration-500"
+              style={{ transformStyle: "preserve-3d", transform: flipped ? "rotateX(180deg)" : "rotateX(0deg)" }}
+            >
+              <div
+                className={`col-start-1 row-start-1 flex min-h-[320px] flex-col justify-between rounded-3xl border border-line bg-card p-5 shadow-xl sm:min-h-[380px] sm:p-8 ${
+                  flipped ? "pointer-events-none" : ""
+                }`}
+                style={{ backfaceVisibility: "hidden", transform: "rotateX(0deg)" }}
+              >
+                <div className="flex items-center justify-between gap-2 text-muted">
+                  {meaningFirst ? (
+                    <span className="text-xs font-semibold text-muted">
+                      {card.level} · {card.topic}
+                    </span>
+                  ) : (
+                    <span />
+                  )}
+                  <div className="flex gap-3" onClick={(e) => e.stopPropagation()}>
+                    <button type="button" title="Phát âm (A)" onClick={() => speak(card.word)} className="hover:text-ink">
+                      <Volume2 size={21} strokeWidth={1.6} />
+                    </button>
+                    <button type="button" title="Gắn sao (S)" onClick={() => setStar((s) => ({ ...s, [card.id]: !s[card.id] }))} className="hover:text-ink">
+                      <Star size={21} strokeWidth={1.6} className={star[card.id] ? "fill-amber-400 text-amber-400 dark:fill-yellow-300 dark:text-yellow-300" : ""} />
+                    </button>
+                  </div>
+                </div>
+                <div className="my-4 flex flex-1 flex-col items-center justify-center">{frontContent}</div>
+              </div>
+
+              <div
+                className={`col-start-1 row-start-1 flex min-h-[320px] flex-col justify-between rounded-3xl border border-line bg-card p-5 shadow-xl sm:min-h-[380px] sm:p-10 ${
+                  flipped ? "" : "pointer-events-none"
+                }`}
+                style={{ backfaceVisibility: "hidden", transform: "rotateX(180deg)" }}
+              >
+                {!meaningFirst && (
+                  <div className="text-xs font-semibold text-muted">
+                    {card.level} · {card.topic}
+                  </div>
+                )}
+                <div className="my-4 flex flex-1 flex-col justify-center">{backContent}</div>
               </div>
             </div>
-            <div className="my-4 flex flex-1 flex-col items-center justify-center">{frontContent}</div>
-            <div className="text-center text-sm text-muted/70">Bấm thẻ hoặc Space để lật</div>
           </div>
+        );
+      })()}
 
-          <div
-            className={`col-start-1 row-start-1 flex min-h-[320px] flex-col justify-between rounded-3xl border border-line bg-card p-5 shadow-xl sm:min-h-[380px] sm:p-10 ${
-              flipped ? "" : "pointer-events-none"
-            }`}
-            style={{ backfaceVisibility: "hidden", transform: "rotateX(180deg)" }}
-          >
-            <div className="my-4 flex flex-1 flex-col justify-center">{backContent}</div>
-            <div className="text-center text-sm text-muted/70">Bấm lại để lật về mặt trước</div>
-          </div>
-        </div>
-      </div>
-
-      {/* Nút điều khiển dưới thẻ kiểu Quizlet */}
-      <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5 sm:justify-between sm:gap-3">
-        <div className="flex items-center gap-2">
-          <button
-            onClick={undo}
-            disabled={history.length === 0}
-            title="Quay lại thẻ trước"
-            className="flex h-11 w-11 items-center justify-center rounded-full bg-card text-muted hover:bg-card-hover hover:text-ink disabled:opacity-30"
-          >
-            <Undo2 size={18} />
-          </button>
-          <button
-            onClick={() => setAutoplay((a) => !a)}
-            title="Tự động phát"
-            className={`inline-flex h-11 items-center gap-1.5 rounded-full px-4 text-sm font-semibold transition ${
-              autoplay ? "bg-brand text-white" : "bg-card text-muted hover:bg-card-hover hover:text-ink"
-            }`}
-          >
-            {autoplay ? <Pause size={16} /> : <Play size={16} />}
-            {autoplay ? "Đang phát" : "Tự phát"}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              const next = !autoplayReadVi;
-              setAutoplayReadVi(next);
-              saveTtsSettings({ autoplayReadVi: next });
-            }}
-            title="Khi Tự phát: đọc tiếng Anh rồi lật thẻ đọc thêm nghĩa tiếng Việt"
-            className={`inline-flex h-11 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition ${
-              autoplayReadVi
-                ? "border-brand bg-brand/15 text-brand-hover"
-                : "border-line bg-card text-muted hover:bg-card-hover hover:text-ink"
-            }`}
-          >
-            EN → VI {autoplayReadVi ? "Bật" : "Tắt"}
-          </button>
-        </div>
-
-        <div className="order-first flex w-full items-center justify-center gap-2 sm:order-none sm:w-auto sm:gap-2.5">
+      {/* Nút điều khiển dưới thẻ */}
+      <div className="mt-5 space-y-2.5">
+        <div className="flex items-center justify-center gap-2 sm:gap-2.5">
           <button
             onClick={() => mark("unknown")}
             className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full border-2 border-orange-500/50 px-3.5 py-2.5 text-sm font-bold text-orange-700 hover:bg-orange-500/10 dark:border-orange-400/60 dark:text-orange-300 dark:hover:bg-orange-400/10 sm:flex-initial sm:px-5 sm:text-base"
@@ -620,27 +735,61 @@ export default function Flashcards({
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+          <button
+            onClick={undo}
+            disabled={history.length === 0}
+            title="Quay lại thẻ trước"
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-card text-muted hover:bg-card-hover hover:text-ink disabled:opacity-30"
+          >
+            <Undo2 size={16} />
+          </button>
+          <button
+            onClick={() => setAutoplay((a) => !a)}
+            title="Tự động phát"
+            className={`inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition ${
+              autoplay ? "bg-brand text-white" : "bg-card text-muted hover:bg-card-hover hover:text-ink"
+            }`}
+          >
+            {autoplay ? <Pause size={14} /> : <Play size={14} />}
+            {autoplay ? "Đang phát" : "Tự phát"}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const next = !autoplayReadVi;
+              setAutoplayReadVi(next);
+              saveTtsSettings({ autoplayReadVi: next });
+            }}
+            title="Khi Tự phát: đọc tiếng Anh rồi lật thẻ đọc thêm nghĩa tiếng Việt"
+            className={`inline-flex h-9 items-center rounded-full border px-2.5 text-xs font-semibold transition ${
+              autoplayReadVi
+                ? "border-brand bg-brand/15 text-brand-hover"
+                : "border-line bg-card text-muted hover:bg-card-hover hover:text-ink"
+            }`}
+          >
+            EN→VI
+          </button>
           <button
             onClick={() => setMeaningFirst((m) => !m)}
             title="Đổi mặt trước (Từ ↔ Nghĩa)"
-            className={`inline-flex h-11 items-center gap-1.5 rounded-full px-4 text-sm font-semibold transition ${
+            className={`inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition ${
               meaningFirst ? "bg-ink text-bg" : "bg-card text-muted hover:bg-card-hover hover:text-ink"
             }`}
           >
-            <ArrowLeftRight size={16} /> {meaningFirst ? "Nghĩa trước" : "Từ trước"}
+            <ArrowLeftRight size={14} /> {meaningFirst ? "Nghĩa trước" : "Từ trước"}
           </button>
           <button
             onClick={shuffleDeck}
             title="Trộn thẻ"
-            className="flex h-11 w-11 items-center justify-center rounded-full bg-card text-muted hover:bg-card-hover hover:text-ink"
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-card text-muted hover:bg-card-hover hover:text-ink"
           >
-            <Shuffle size={18} />
+            <Shuffle size={16} />
           </button>
         </div>
       </div>
 
-      <p className="mt-4 text-center text-xs text-muted">
+      <p className="mt-4 hidden text-center text-xs text-muted md:block">
         Phím tắt: Space lật thẻ · ← Chưa biết · → Đã biết · Enter xem tiếp · A phát âm · S gắn sao
       </p>
     </div>

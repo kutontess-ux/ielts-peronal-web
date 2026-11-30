@@ -28,7 +28,7 @@ import {
 } from "lucide-react";
 import { ReviewOverview } from "./ReviewOverview";
 import { levelColor, type Word } from "@/lib/mock";
-import { notifyDueUpdated } from "@/lib/due-events";
+import { notifyDueUpdated, updateDueSummaryCache } from "@/lib/due-events";
 import { useMe } from "@/lib/use-me";
 import { speakVietnamese, speakWord as speakTts } from "@/lib/tts";
 import { VoiceSettingsButton } from "@/components/VoiceSettingsModal";
@@ -277,29 +277,79 @@ function snapshotToCardUpdate(snap: FsrsCardSnapshot) {
   };
 }
 
+type CachedReviewOverview = {
+  words: SessionItem[];
+  dueCount: number;
+  dueReviewCount: number;
+  newAvailableCount: number;
+  allowedNew: number;
+  newStudiedToday: number;
+  dailyNewLimit: number;
+  newCardsPaused: boolean;
+  canLearnExtraNew: boolean;
+  leechCount: number;
+  totalOverdueCount: number;
+  reviewedToday: number;
+  dailyReviewLimit: number;
+  dailyLimitRemaining: number;
+  enrolledCount: number;
+  totalWords: number;
+  fsrsStageCounts: FsrsStageCounts;
+  settings: UserSettings;
+};
+
+let cachedReviewOverview: CachedReviewOverview | null = null;
+let cachedWordPool: Word[] | null = null;
+
 export default function Review() {
   const { isAdmin } = useMe();
-  const [queue, setQueue] = useState<SessionItem[]>([]);
-  const [wordPool, setWordPool] = useState<Word[]>([]);
-  const [dueCount, setDueCount] = useState(0);
-  const [dueReviewCount, setDueReviewCount] = useState(0);
-  const [newAvailableCount, setNewAvailableCount] = useState(0);
-  const [allowedNew, setAllowedNew] = useState(0);
-  const [newStudiedToday, setNewStudiedToday] = useState(0);
-  const [dailyNewLimit, setDailyNewLimit] = useState(DEFAULT_USER_SETTINGS.daily_new_limit);
-  const [newCardsPaused, setNewCardsPaused] = useState(false);
-  const [canLearnExtraNew, setCanLearnExtraNew] = useState(false);
-  const [leechCount, setLeechCount] = useState(0);
-  const [totalOverdueCount, setTotalOverdueCount] = useState(0);
-  const [reviewedToday, setReviewedToday] = useState(0);
-  const [dailyReviewLimit, setDailyReviewLimit] = useState(DEFAULT_USER_SETTINGS.daily_review_limit);
-  const [dailyLimitRemaining, setDailyLimitRemaining] = useState(DEFAULT_USER_SETTINGS.daily_review_limit);
-  const [enrolledCount, setEnrolledCount] = useState(0);
-  const [totalWords, setTotalWords] = useState(0);
-  const [fsrsStageCounts, setFsrsStageCounts] = useState<FsrsStageCounts>(createEmptyFsrsStageCounts);
-  const [settings, setSettings] = useState<UserSettings>(DEFAULT_USER_SETTINGS);
+  const [queue, setQueue] = useState<SessionItem[]>(() => cachedReviewOverview?.words ?? []);
+  const [wordPool, setWordPool] = useState<Word[]>(() => cachedWordPool ?? []);
+  const [dueCount, setDueCount] = useState(() => cachedReviewOverview?.dueCount ?? 0);
+  const [dueReviewCount, setDueReviewCount] = useState(
+    () => cachedReviewOverview?.dueReviewCount ?? 0
+  );
+  const [newAvailableCount, setNewAvailableCount] = useState(
+    () => cachedReviewOverview?.newAvailableCount ?? 0
+  );
+  const [allowedNew, setAllowedNew] = useState(() => cachedReviewOverview?.allowedNew ?? 0);
+  const [newStudiedToday, setNewStudiedToday] = useState(
+    () => cachedReviewOverview?.newStudiedToday ?? 0
+  );
+  const [dailyNewLimit, setDailyNewLimit] = useState(
+    () => cachedReviewOverview?.dailyNewLimit ?? DEFAULT_USER_SETTINGS.daily_new_limit
+  );
+  const [newCardsPaused, setNewCardsPaused] = useState(
+    () => cachedReviewOverview?.newCardsPaused ?? false
+  );
+  const [canLearnExtraNew, setCanLearnExtraNew] = useState(
+    () => cachedReviewOverview?.canLearnExtraNew ?? false
+  );
+  const [leechCount, setLeechCount] = useState(() => cachedReviewOverview?.leechCount ?? 0);
+  const [totalOverdueCount, setTotalOverdueCount] = useState(
+    () => cachedReviewOverview?.totalOverdueCount ?? 0
+  );
+  const [reviewedToday, setReviewedToday] = useState(
+    () => cachedReviewOverview?.reviewedToday ?? 0
+  );
+  const [dailyReviewLimit, setDailyReviewLimit] = useState(
+    () => cachedReviewOverview?.dailyReviewLimit ?? DEFAULT_USER_SETTINGS.daily_review_limit
+  );
+  const [dailyLimitRemaining, setDailyLimitRemaining] = useState(
+    () => cachedReviewOverview?.dailyLimitRemaining ?? DEFAULT_USER_SETTINGS.daily_review_limit
+  );
+  const [enrolledCount, setEnrolledCount] = useState(
+    () => cachedReviewOverview?.enrolledCount ?? 0
+  );
+  const [totalWords, setTotalWords] = useState(() => cachedReviewOverview?.totalWords ?? 0);
+  const [fsrsStageCounts, setFsrsStageCounts] = useState<FsrsStageCounts>(
+    () => cachedReviewOverview?.fsrsStageCounts ?? createEmptyFsrsStageCounts()
+  );
+  const [settings, setSettings] = useState<UserSettings>(
+    () => cachedReviewOverview?.settings ?? DEFAULT_USER_SETTINGS
+  );
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedReviewOverview);
   const [viewMode, setViewMode] = useState<"overview" | "session">("overview");
   const [startingSession, setStartingSession] = useState(false);
   const [loadingExtraNew, setLoadingExtraNew] = useState(false);
@@ -420,23 +470,55 @@ export default function Review() {
   );
 
   const load = useCallback(async () => {
-    setLoading(true);
+    if (!cachedReviewOverview) {
+      setLoading(true);
+    }
     setErrMsg("");
     try {
       const [r, wRes] = await Promise.all([
         fetch("/api/reviews", { cache: "no-store" }),
-        fetch("/api/words?scope=pool", { cache: "no-store" }),
+        cachedWordPool ? Promise.resolve(null) : fetch("/api/words?scope=pool", { cache: "no-store" }),
       ]);
       if (r.ok) {
         const j = await r.json();
+        const nextDueCount = Number(j.dueCount ?? 0);
+        const nextTotalWords = Number(j.totalWords ?? 0);
+        const nextStageCounts = (j.fsrsStageCounts as FsrsStageCounts | undefined) ?? createEmptyFsrsStageCounts();
+        cachedReviewOverview = {
+          words: (j.words ?? []) as SessionItem[],
+          dueCount: nextDueCount,
+          dueReviewCount: Number(j.dueReviewCount ?? 0),
+          newAvailableCount: Number(j.newAvailableCount ?? 0),
+          allowedNew: Number(j.allowedNew ?? 0),
+          newStudiedToday: Number(j.newStudiedToday ?? 0),
+          dailyNewLimit: Number(j.dailyNewLimit ?? DEFAULT_USER_SETTINGS.daily_new_limit),
+          newCardsPaused: Boolean(j.newCardsPaused),
+          canLearnExtraNew: Boolean(j.canLearnExtraNew),
+          leechCount: Number(j.leechCount ?? 0),
+          totalOverdueCount: Number(j.totalOverdueCount ?? nextDueCount),
+          reviewedToday: Number(j.reviewedToday ?? 0),
+          dailyReviewLimit: Number(j.dailyReviewLimit ?? DEFAULT_USER_SETTINGS.daily_review_limit),
+          dailyLimitRemaining: Number(j.dailyLimitRemaining ?? 0),
+          enrolledCount: Number(j.enrolledCount ?? 0),
+          totalWords: nextTotalWords,
+          fsrsStageCounts: nextStageCounts,
+          settings: (j.settings as UserSettings | undefined) ?? DEFAULT_USER_SETTINGS,
+        };
+        updateDueSummaryCache({
+          dueCount: nextDueCount,
+          totalWords: nextTotalWords,
+          masteredCount: Number(j.masteredCount ?? nextStageCounts.mastered ?? 0),
+        });
         applyReviewsPayload(j);
       } else {
         const j = await r.json().catch(() => ({}));
         setErrMsg(j.error || "Không tải được dữ liệu ôn tập");
       }
-      if (wRes.ok) {
+      if (wRes && wRes.ok) {
         const wJson = await wRes.json();
-        setWordPool((wJson.words ?? []) as Word[]);
+        const pool = (wJson.words ?? []) as Word[];
+        cachedWordPool = pool;
+        setWordPool(pool);
       }
     } finally {
       setLoading(false);
