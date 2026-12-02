@@ -1202,6 +1202,47 @@ export async function enrollWordsInSrs(
   };
 }
 
+export type EnrolledSrsSet = {
+  wordIds: number[];
+  lemmas: string[];
+};
+
+/**
+ * Lọc bỏ những từ đã tồn tại trong SRS của user (khớp theo id hoặc lemma chuẩn hóa trim().toLowerCase()).
+ */
+export function filterUnenrolledSrsWords<
+  T extends { id: number; word?: string; lemma?: string },
+>(words: T[], enrolled: EnrolledSrsSet): T[] {
+  if (words.length === 0) return [];
+  const candidates: EnrollCandidateWord[] = words.map((w) => ({
+    id: Number(w.id),
+    lemma: String(w.lemma ?? w.word ?? ""),
+  }));
+  const { acceptedIds } = filterEnrollCandidatesByNormalizedLemma(
+    candidates,
+    enrolled.wordIds,
+    enrolled.lemmas
+  );
+  const acceptedSet = new Set(acceptedIds);
+  return words.filter((w) => acceptedSet.has(Number(w.id)));
+}
+
+export async function fetchEnrolledSrsSet(): Promise<EnrolledSrsSet> {
+  const res = await fetch("/api/reviews?scope=enrolled", { cache: "no-store" });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(json.error || "Không kiểm tra được danh sách từ đã có trong SRS");
+  }
+  return {
+    wordIds: Array.isArray(json.enrolledWordIds)
+      ? json.enrolledWordIds.map(Number).filter((n: number) => Number.isFinite(n) && n > 0)
+      : [],
+    lemmas: Array.isArray(json.enrolledLemmas)
+      ? json.enrolledLemmas.map((s: unknown) => normalizeSrsWord(String(s ?? ""))).filter(Boolean)
+      : [],
+  };
+}
+
 export async function clearAllReviews(): Promise<void> {
   const res = await fetch("/api/reviews", { method: "DELETE" });
   const json = await res.json();

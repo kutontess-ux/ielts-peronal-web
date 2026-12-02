@@ -15,6 +15,7 @@ import {
   getVnLogicalDayBounds,
   normalizeFsrsRating,
   normalizeSrsPriority,
+  normalizeSrsWord,
   Rating,
   REVIEW_DOWNGRADE_REASONS,
   splitExampleSentences,
@@ -181,6 +182,39 @@ export async function GET(req: Request) {
     const userId = ctx.user.id;
 
     const url = new URL(req.url);
+    if (url.searchParams.get("scope") === "enrolled") {
+      const enrolledWordIds: number[] = [];
+      const enrolledLemmas = new Set<string>();
+      const CHUNK = 1000;
+      for (let from = 0; from < 50000; from += CHUNK) {
+        const { data, error } = await db
+          .from("reviews")
+          .select("word_id,words(lemma)")
+          .eq("user_id", userId)
+          .order("id", { ascending: true })
+          .range(from, from + CHUNK - 1);
+        if (error) throw new Error(error.message);
+        const batch = (data ?? []) as Array<{
+          word_id: number | string;
+          words?: { lemma?: string | null } | Array<{ lemma?: string | null }> | null;
+        }>;
+        for (const r of batch) {
+          const wid = Number(r.word_id);
+          if (Number.isFinite(wid) && wid > 0) enrolledWordIds.push(wid);
+          const wObj = Array.isArray(r.words) ? r.words[0] : r.words;
+          if (wObj?.lemma) {
+            const norm = normalizeSrsWord(String(wObj.lemma));
+            if (norm) enrolledLemmas.add(norm);
+          }
+        }
+        if (batch.length < CHUNK) break;
+      }
+      return NextResponse.json({
+        enrolledWordIds,
+        enrolledLemmas: Array.from(enrolledLemmas),
+      });
+    }
+
     const extraNew =
       url.searchParams.get("extraNew") === "1" ||
       url.searchParams.get("extraNew") === "true";

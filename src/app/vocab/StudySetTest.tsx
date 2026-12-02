@@ -23,6 +23,8 @@ import {
   checkRecallSoftMatch,
   checkVietnameseMeaningMatch,
   enrollWordsInSrs,
+  fetchEnrolledSrsSet,
+  filterUnenrolledSrsWords,
   SRS_SOURCE_PRIORITY,
 } from "@/lib/srs";
 import {
@@ -742,9 +744,10 @@ export default function StudySetTest({
           .map((r) => [r.word.id, r.word])
       ).values()
     );
-    setCorrectOnlyWords(correctOnly);
+    setCorrectOnlyWords([]);
     setSelectedExtraIds(new Set());
     setExtraEnrollDone(false);
+    setEnrollModalOpen(false);
 
     if (wrongWordIdSet.size > 0) {
       void enrollWordsInSrs(Array.from(wrongWordIdSet), {
@@ -769,7 +772,26 @@ export default function StudySetTest({
     }
 
     if (correctOnly.length > 0) {
-      setEnrollModalOpen(true);
+      const wrongLemmas = results
+        .filter((r) => wrongWordIdSet.has(r.word.id))
+        .map((r) => r.word.word);
+      void fetchEnrolledSrsSet()
+        .then((enrolled) => {
+          const unenrolled = filterUnenrolledSrsWords(correctOnly, {
+            wordIds: [...enrolled.wordIds, ...Array.from(wrongWordIdSet)],
+            lemmas: [...enrolled.lemmas, ...wrongLemmas],
+          });
+          setCorrectOnlyWords(unenrolled);
+          if (unenrolled.length > 0) {
+            setEnrollModalOpen(true);
+          } else if (wrongWordIdSet.size === 0) {
+            setSrsMsg("Bạn làm đúng 100% — tất cả các từ này đều đã có sẵn trong SRS.");
+          }
+        })
+        .catch(() => {
+          setCorrectOnlyWords(correctOnly);
+          setEnrollModalOpen(true);
+        });
     }
 
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -785,6 +807,7 @@ export default function StudySetTest({
         candidateWords: correctOnlyWords,
       });
       notifyDueUpdated();
+      setCorrectOnlyWords((prev) => prev.filter((w) => !selectedExtraIds.has(w.id)));
       setExtraEnrollDone(true);
       setEnrollModalOpen(false);
       setSrsMsg((prev) =>

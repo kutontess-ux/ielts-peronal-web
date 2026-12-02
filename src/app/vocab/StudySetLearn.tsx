@@ -30,6 +30,8 @@ import {
   checkRecallSoftMatch,
   checkVietnameseMeaningMatch,
   enrollWordsInSrs,
+  fetchEnrolledSrsSet,
+  filterUnenrolledSrsWords,
   getProgressiveWordHint,
   getVietnameseMeaningHint,
   maskWordInExample,
@@ -425,9 +427,10 @@ export default function StudySetLearn({
       // Chỉ tự động nạp những từ đã trả lời SAI hoặc có dùng GỢI Ý
       const autoEnrollIds = new Set<number>([...finalMissedIds, ...finalHintUsedIds]);
       const remainingInstant = sessionWords.filter((w) => !autoEnrollIds.has(w.id));
-      setInstantCorrectWords(remainingInstant);
+      setInstantCorrectWords([]);
       setSelectedExtraIds(new Set());
       setExtraEnrollDone(false);
+      setEnrollModalOpen(false);
 
       if (autoEnrollIds.size > 0) {
         void enrollWordsInSrs(Array.from(autoEnrollIds), {
@@ -452,7 +455,28 @@ export default function StudySetLearn({
       }
 
       if (remainingInstant.length > 0) {
-        setEnrollModalOpen(true);
+        const autoLemmas = sessionWords
+          .filter((w) => autoEnrollIds.has(w.id))
+          .map((w) => w.word);
+        void fetchEnrolledSrsSet()
+          .then((enrolled) => {
+            const unenrolled = filterUnenrolledSrsWords(remainingInstant, {
+              wordIds: [...enrolled.wordIds, ...Array.from(autoEnrollIds)],
+              lemmas: [...enrolled.lemmas, ...autoLemmas],
+            });
+            setInstantCorrectWords(unenrolled);
+            if (unenrolled.length > 0) {
+              setEnrollModalOpen(true);
+            } else if (autoEnrollIds.size === 0) {
+              setSrsMsg(
+                "Nhớ ngay 100% — tất cả các từ này đều đã có sẵn trong SRS."
+              );
+            }
+          })
+          .catch(() => {
+            setInstantCorrectWords(remainingInstant);
+            setEnrollModalOpen(true);
+          });
       }
     },
     [sessionWords, setId, title, onCompleted]
@@ -468,6 +492,7 @@ export default function StudySetLearn({
         candidateWords: instantCorrectWords,
       });
       notifyDueUpdated();
+      setInstantCorrectWords((prev) => prev.filter((w) => !selectedExtraIds.has(w.id)));
       setExtraEnrollDone(true);
       setEnrollModalOpen(false);
       setSrsMsg((prev) =>

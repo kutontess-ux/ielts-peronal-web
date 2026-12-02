@@ -9,6 +9,7 @@ import {
   DEFAULT_USER_SETTINGS,
   EASY_SUGGEST_MAX_MS_PER_CHAR,
   filterEnrollCandidatesByNormalizedLemma,
+  filterUnenrolledSrsWords,
   FSRS_CONFIG,
   getCardExample,
   getCardFsrsStage,
@@ -566,4 +567,25 @@ test("15. shouldRecommendEasy chuẩn hóa theo response_ms / char_count < EASY_
   assert.equal(shouldRecommendEasy({ responseMs: 2000, charCount: 4, reps: 3 }), false);
   // Chưa đủ reps >= 2 -> không gợi ý Easy
   assert.equal(shouldRecommendEasy({ responseMs: 1000, charCount: 10, reps: 1 }), false);
+});
+
+test("16. filterUnenrolledSrsWords loại bỏ từ đã có trong SRS theo wordId hoặc lemma chuẩn hóa và chống trùng", () => {
+  const result = filterUnenrolledSrsWords(
+    [
+      { id: 101, word: "contraceptive" },
+      { id: 102, word: "  Capsized " },
+      { id: 103, word: "allegation" },
+      { id: 104, lemma: "Aftermath" },
+      { id: 105, word: "explosion" },
+      { id: 106, word: "  EXPLOSION  " },
+    ],
+    {
+      wordIds: [101],
+      lemmas: ["capsized", "aftermath"],
+    },
+  );
+  assert.deepEqual(
+    result.map((w) => w.id),
+    [103, 105],
+  );
 });
