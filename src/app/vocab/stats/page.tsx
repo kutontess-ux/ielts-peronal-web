@@ -186,7 +186,7 @@ function VocabStatsInner() {
           </h1>
           <p className="text-sm text-muted">
             {isAdmin
-              ? "Theo dõi tiến độ ôn tập FSRS-6 hôm nay, độ bền trí nhớ và quản lý kho từ vựng cá nhân."
+              ? "Theo dõi tiến độ ôn tập hôm nay, độ bền trí nhớ và quản lý kho từ vựng cá nhân."
               : "Theo dõi tiến độ ôn tập hôm nay, các từ cần chú ý và quản lý kho từ vựng cá nhân."}
           </p>
         </div>
@@ -311,9 +311,9 @@ function VocabStatsInner() {
                 <section className="rounded-3xl border border-line bg-card p-5 sm:p-6">
                   <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h2 className="text-lg font-bold">Phân bố trí nhớ FSRS-6</h2>
+                      <h2 className="text-lg font-bold">Phân bố trí nhớ</h2>
                       <p className="text-xs text-muted">
-                        FSRS tính độ bền trí nhớ (Stability) và xác suất nhớ (Retrievability) để ưu tiên cứu các từ sắp quên nhất.
+                        Hệ thống tính độ bền trí nhớ và xác suất nhớ để ưu tiên ôn các từ sắp quên nhất.
                       </p>
                     </div>
                     <span className="rounded-full bg-bg px-3 py-1 text-xs font-bold text-muted">

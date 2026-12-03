@@ -804,7 +804,7 @@ function WritingStudioInner() {
         }
         return next;
       });
-      showToast(`✓ Đã lưu ${items.length} từ/cụm từ vào Kho từ vựng & Lịch ôn tập SRS!`);
+      showToast(`✓ Đã lưu ${items.length} từ/cụm từ vào Kho từ vựng & Lịch ôn tập!`);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -897,7 +897,7 @@ function WritingStudioInner() {
             Chọn chế độ làm bài phù hợp với bạn
           </h1>
           <p className="text-xs text-muted">
-            Bạn có thể luyện viết có trợ lý AI & từ vựng SRS, hoặc mô phỏng phòng thi thật bấm giờ nghiêm ngặt.
+            Bạn có thể luyện viết có trợ lý AI & từ vựng mục tiêu, hoặc mô phỏng phòng thi thật bấm giờ nghiêm ngặt.
           </p>
         </div>
 
@@ -919,13 +919,13 @@ function WritingStudioInner() {
                   </span>
                 </div>
                 <p className="mt-1 text-xs leading-relaxed text-muted">
-                  Tập trung viết tự do hoặc bật từng bước PEEL. Có ngăn kéo trượt chứa Gợi ý AI, Khung công thức, Từ vựng SRS & Tra từ nhanh.
+                  Tập trung viết tự do hoặc bật từng bước PEEL. Có ngăn kéo trượt chứa Gợi ý AI, Khung công thức, Từ vựng mục tiêu & Tra từ nhanh.
                 </p>
               </div>
               <ul className="space-y-1.5 text-xs text-ink">
                 <li>✓ Không giới hạn thời gian (đồng hồ đếm xuôi)</li>
                 <li>✓ Chuyển linh hoạt Viết tự do ↔ Theo từng bước</li>
-                <li>✓ Tra từ nhanh & lưu thẳng vào SRS</li>
+                <li>✓ Tra từ nhanh & lưu thẳng vào lịch ôn</li>
                 <li>✓ Lưu nháp bài viết bất cứ lúc nào</li>
               </ul>
             </div>
@@ -957,7 +957,7 @@ function WritingStudioInner() {
               <ul className="space-y-1.5 text-xs text-ink">
                 <li>⏳ Đếm ngược {blueprint.recommendedMinutes} phút chuẩn phòng thi</li>
                 <li>🔒 Tự động khóa bài & nộp chấm AI khi hết giờ</li>
-                <li>🚫 Ẩn toàn bộ gợi ý AI, SRS & tra từ</li>
+                <li>🚫 Ẩn toàn bộ gợi ý AI, từ vựng & tra từ</li>
                 <li>✏️ Giữ lại giấy nháp Ghi chú để lập dàn ý nhanh</li>
               </ul>
             </div>
@@ -1215,7 +1215,7 @@ function WritingStudioInner() {
                     : "text-muted hover:text-ink"
                 }`}
               >
-                <BookOpen size={14} /> Bài mẫu & Lưu từ SRS (
+                <BookOpen size={14} /> Bài mẫu & Lưu từ vựng (
                 {feedback.recommended_vocab?.length ?? 0})
               </button>
             </div>
@@ -1772,7 +1772,7 @@ function WritingStudioInner() {
                       Từ vựng & Collocations đắt giá rút ra từ bài chấm
                     </h3>
                     <p className="text-xs text-muted">
-                      Bấm 1 nút để lưu thẳng vào Kho từ vựng cá nhân và tự động lên lịch ôn tập ngắt quãng Leitner SRS.
+                      Bấm 1 nút để lưu thẳng vào Kho từ vựng cá nhân và tự động lên lịch ôn tập thông minh.
                     </p>
                   </div>
                   {feedback.recommended_vocab?.length > 0 && (
@@ -1788,8 +1788,8 @@ function WritingStudioInner() {
                     >
                       <Plus size={14} />
                       {savedVocabKeys.has("all")
-                        ? "✓ Đã lưu toàn bộ vào Kho & SRS"
-                        : "Lưu tất cả vào Kho từ & SRS"}
+                        ? "✓ Đã lưu toàn bộ vào Kho & Ôn tập"
+                        : "Lưu tất cả vào Kho từ & Ôn tập"}
                     </button>
                   )}
                 </div>
@@ -1858,13 +1858,13 @@ function WritingStudioInner() {
                           >
                             {isSaved ? (
                               <>
-                                <Check size={13} /> Đã lưu vào Kho & SRS
+                                <Check size={13} /> Đã lưu vào Kho & Ôn tập
                               </>
                             ) : savingVocabKey === key ? (
                               "Đang lưu..."
                             ) : (
                               <>
-                                <Plus size={13} /> Lưu vào Kho từ & SRS
+                                <Plus size={13} /> Lưu vào Kho từ & Ôn tập
                               </>
                             )}
                           </button>
@@ -1888,7 +1888,7 @@ function WritingStudioInner() {
             className="inline-flex items-center gap-2 rounded-full border border-line bg-card px-4 py-2.5 text-xs font-bold text-ink shadow-lg transition hover:border-brand hover:text-brand-hover"
           >
             <Lightbulb size={15} className="text-amber-500" />
-            <span>Gợi ý & Từ vựng SRS</span>
+            <span>Gợi ý & Từ vựng</span>
             {targetVocab.length > 0 && (
               <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
                 {usedTargetWords.length}/{targetVocab.length}
@@ -1939,7 +1939,7 @@ function WritingStudioInner() {
                       : "text-muted hover:text-ink"
                   }`}
                 >
-                  🎯 SRS ({usedTargetWords.length}/{targetVocab.length})
+                  🎯 Từ vựng ({usedTargetWords.length}/{targetVocab.length})
                 </button>
                 <button
                   type="button"
@@ -2197,7 +2197,7 @@ function WritingStudioInner() {
                                             }
                                             className="rounded bg-brand/15 px-2 py-0.5 text-[10px] font-bold text-brand-hover disabled:opacity-50"
                                           >
-                                            {isSaved ? "✓ Đã lưu SRS" : "+ Lưu SRS"}
+                                            {isSaved ? "✓ Đã lưu ôn tập" : "+ Lưu ôn tập"}
                                           </button>
                                         </div>
                                       </div>
@@ -2244,7 +2244,7 @@ function WritingStudioInner() {
                 <div className="space-y-2.5">
                   {targetVocab.length === 0 ? (
                     <div className="rounded-xl border border-line bg-bg p-5 text-center text-xs text-muted">
-                      Chưa có từ vựng SRS mục tiêu nào được gắn cho phiên viết này.
+                      Chưa có từ vựng mục tiêu nào được gắn cho phiên viết này.
                     </div>
                   ) : (
                     targetVocab.map((v) => {
@@ -2351,7 +2351,7 @@ function WritingStudioInner() {
                     <div className="rounded-xl border border-line bg-bg p-4 text-center text-xs text-muted">
                       {dictQuery.trim()
                         ? "Bấm Tìm để tra từ trong Kho từ vựng cá nhân & Bộ sách IELTS."
-                        : "Nhập từ cần tra (Anh–Việt hoặc Việt–Anh) để chèn nhanh hoặc lưu vào SRS."}
+                        : "Nhập từ cần tra (Anh–Việt hoặc Việt–Anh) để chèn nhanh hoặc lưu vào lịch ôn."}
                     </div>
                   )}
 
@@ -2428,7 +2428,7 @@ function WritingStudioInner() {
                               }
                               className="rounded-lg bg-brand/15 px-2.5 py-1 text-[10px] font-bold text-brand-hover disabled:opacity-50"
                             >
-                              {isSaved ? "✓ Đã lưu SRS" : "+ Lưu SRS"}
+                              {isSaved ? "✓ Đã lưu ôn tập" : "+ Lưu ôn tập"}
                             </button>
                           </div>
                         </div>

@@ -226,7 +226,7 @@ export function ReviewOverview({
               </p>
               {isAdmin && (
                 <p className="mt-1 max-w-sm text-xs text-muted">
-                  Hãy học một Học phần hoặc chọn từ trong Kho từ vựng để đưa vào lịch ôn FSRS-6.
+                  Hãy học một Học phần hoặc chọn từ trong Kho từ vựng để đưa vào lịch ôn tập.
                 </p>
               )}
               <div className="mt-5 flex flex-wrap justify-center gap-2.5">

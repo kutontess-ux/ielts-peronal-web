@@ -757,7 +757,7 @@ export default function StudySetTest({
         .then((res) => {
           notifyDueUpdated();
           setSrsMsg(
-            `Đã tự động nạp ${wrongWordIdSet.size} từ trả lời sai vào SRS${
+            `Đã tự động thêm ${wrongWordIdSet.size} từ trả lời sai vào lịch ôn${
               res.enrolled > 0 ? ` (${res.enrolled} từ mới)` : ""
             }.`
           );
@@ -767,7 +767,7 @@ export default function StudySetTest({
         });
     } else {
       setSrsMsg(
-        "Bạn làm đúng 100% — không tự nạp vào SRS để giữ lịch ôn tinh gọn."
+        "Bạn làm đúng 100% — không tự thêm vào lịch ôn để giữ bài ôn gọn nhẹ."
       );
     }
 
@@ -785,7 +785,7 @@ export default function StudySetTest({
           if (unenrolled.length > 0) {
             setEnrollModalOpen(true);
           } else if (wrongWordIdSet.size === 0) {
-            setSrsMsg("Bạn làm đúng 100% — tất cả các từ này đều đã có sẵn trong SRS.");
+            setSrsMsg("Bạn làm đúng 100% — tất cả các từ này đều đã có sẵn trong lịch ôn.");
           }
         })
         .catch(() => {
@@ -1027,7 +1027,7 @@ export default function StudySetTest({
             <div className="flex max-h-[85vh] w-full max-w-lg flex-col rounded-3xl bg-card p-6 shadow-2xl">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <h2 className="text-lg font-bold">Nạp thêm từ làm đúng vào SRS?</h2>
+                  <h2 className="text-lg font-bold">Thêm từ làm đúng vào lịch ôn?</h2>
                   <p className="mt-1 text-xs text-muted">
                     Các từ trả lời sai đã được tự động nạp vào lịch ôn. Những từ dưới đây bạn đã làm đúng nên mặc định{" "}
                     <b className="text-ink">không tick</b> để tránh loãng lịch ôn — hãy chọn nếu vẫn muốn thêm:
@@ -1120,8 +1120,8 @@ export default function StudySetTest({
                   className="rounded-full bg-brand px-5 py-2 text-sm font-bold text-white hover:bg-brand-hover hover:text-bg disabled:opacity-40"
                 >
                   {enrollingExtra
-                    ? "Đang nạp..."
-                    : `Nạp ${selectedExtraIds.size} từ vào SRS`}
+                    ? "Đang thêm..."
+                    : `Thêm ${selectedExtraIds.size} từ vào lịch ôn`}
                 </button>
               </div>
             </div>
@@ -1205,7 +1205,7 @@ export default function StudySetTest({
                 onClick={() => setEnrollModalOpen(true)}
                 className="inline-flex items-center gap-2 rounded-full border border-brand/40 bg-brand/15 px-5 py-2.5 text-sm font-bold text-brand-hover hover:bg-brand/25"
               >
-                <ListChecks size={15} /> Chọn thêm từ làm đúng vào SRS ({correctOnlyWords.length})
+                <ListChecks size={15} /> Chọn thêm từ làm đúng vào lịch ôn ({correctOnlyWords.length})
               </button>
             )}
             {wrongWords.length > 0 && (

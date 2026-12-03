@@ -188,10 +188,10 @@ export async function GET(req: Request) {
       if (slot === "morning") {
         title = "Chào buổi sáng! Nhắc học từ vựng";
         if (needSrs && needDaily) {
-          body = `Bạn có ${dueCount} từ SRS đến hạn ôn & 10 từ vựng hôm nay (báo + IELTS) đang chờ.`;
+          body = `Bạn có ${dueCount} từ đến hạn ôn & 10 từ vựng hôm nay (báo + IELTS) đang chờ.`;
           targetUrl = "/vocab/review";
         } else if (needSrs) {
-          body = `Bạn có ${dueCount} từ SRS đến hạn ôn tập sáng nay.`;
+          body = `Bạn có ${dueCount} từ đến hạn ôn tập sáng nay.`;
           targetUrl = "/vocab/review";
         } else {
           body = "10 từ vựng hôm nay (5 từ báo + 5 từ IELTS) đã sẵn sàng!";
@@ -200,7 +200,7 @@ export async function GET(req: Request) {
       } else {
         if (needSrs && needDaily) {
           title = `Nhắc học buổi tối (${dueCount} từ cần ôn)`;
-          body = `Đừng quên ôn ${dueCount} từ SRS sắp quên và xem 10 từ vựng hôm nay nhé!`;
+          body = `Đừng quên ôn ${dueCount} từ sắp quên và xem 10 từ vựng hôm nay nhé!`;
           targetUrl = "/vocab/review";
         } else if (needSrs) {
           title = `Ôn tập buổi tối (${dueCount} từ đến hạn)`;

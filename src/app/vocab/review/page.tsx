@@ -665,7 +665,7 @@ export default function Review() {
   const handleClearAll = async () => {
     if (clearing) return;
     const answer = window.prompt(
-      `CẢNH BÁO: Thao tác này sẽ xoá toàn bộ ${enrolledCount} từ khỏi danh sách ôn tập và MẤT HẾT tiến độ FSRS lẫn lịch sử ôn tập của chúng (từ vựng trong Kho vẫn giữ nguyên).\n\nNhập chính xác chữ XOA để xác nhận:`
+      `CẢNH BÁO: Thao tác này sẽ xoá toàn bộ ${enrolledCount} từ khỏi danh sách ôn tập và MẤT HẾT tiến độ lẫn lịch sử ôn tập của chúng (từ vựng trong Kho vẫn giữ nguyên).\n\nNhập chính xác chữ XOA để xác nhận:`
     );
     if (answer?.trim().toUpperCase() !== "XOA") {
       return;
@@ -1201,7 +1201,7 @@ export default function Review() {
         className="w-full max-w-md rounded-3xl bg-card p-6 shadow-2xl"
       >
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold">Cài đặt ôn tập (FSRS-6)</h2>
+          <h2 className="text-lg font-bold">Cài đặt ôn tập</h2>
           <button
             type="button"
             onClick={() => setSettingsOpen(false)}
@@ -1262,9 +1262,9 @@ export default function Review() {
           </label>
 
           <div className="border-t border-line pt-3">
-            <span className="font-semibold">Chiều truy xuất (Active Recall)</span>
+            <span className="font-semibold">Chiều ôn tập</span>
             <p className="text-xs text-muted">
-              Chế độ Tự động: Stability &lt; 7 ngày ôn Từ → Nghĩa; Stability ≥ 7 ngày tự chuyển sang Nghĩa + Cloze → Gõ từ.
+              Chế độ Tự động: Từ mới học ôn Từ → Nghĩa; khi đã nhớ vững tự chuyển sang Nghĩa + Điền từ → Gõ từ.
             </p>
             <div className="mt-2 grid grid-cols-3 gap-2">
               <button
@@ -1276,7 +1276,7 @@ export default function Review() {
                     : "border-line bg-bg text-muted hover:text-ink"
                 }`}
               >
-                Tự động (FSRS)
+                Tự động
               </button>
               <button
                 type="button"
@@ -1364,9 +1364,7 @@ export default function Review() {
         {enrolledCount > 0 && (
           <div className="mt-5 flex items-center justify-between border-t border-line pt-4 text-xs">
             <span className="text-muted">
-              {isAdmin
-                ? `Xoá toàn bộ tiến độ FSRS (${enrolledCount} từ)`
-                : `Xoá danh sách ôn hiện tại (${enrolledCount} từ)`}
+              Xoá danh sách ôn hiện tại ({enrolledCount} từ)
             </span>
             <button
               type="button"
@@ -1585,7 +1583,7 @@ export default function Review() {
             onClick={backToOverview}
             className="inline-flex items-center gap-1.5 rounded-full bg-line px-5 py-3 text-sm font-bold hover:bg-card-hover"
           >
-            <ArrowLeft size={15} /> {isAdmin ? "Xem tổng quan FSRS" : "Quay lại tổng quan"}
+            <ArrowLeft size={15} /> Quay lại tổng quan
           </button>
           <button
             type="button"
@@ -1621,11 +1619,11 @@ export default function Review() {
             onClick={backToOverview}
             className="mb-1.5 inline-flex items-center gap-1.5 text-xs font-bold text-muted transition hover:text-ink"
           >
-            <ArrowLeft size={14} /> {isAdmin ? "Quay lại tổng quan FSRS" : "Quay lại tổng quan"}
+            <ArrowLeft size={14} /> Quay lại tổng quan
           </button>
           <h1 className="flex items-center gap-2 text-2xl font-bold">
             <Repeat size={24} strokeWidth={1.6} className="text-brand-hover" />{" "}
-            {isAdmin ? "Ôn tập FSRS-6 (Active Recall)" : "Ôn tập từ vựng"}
+            Ôn tập từ vựng
           </h1>
           <p className="mt-0.5 text-sm text-muted">
             {isAdmin ? (
@@ -2220,9 +2218,7 @@ export default function Review() {
       </div>
 
       <p className="mt-4 text-center text-xs text-muted">
-        {isAdmin
-          ? "FSRS-6 (Desired Retention 88% · Max 365 ngày · Chuyển ngày 04:00 UTC+7) · Enter tiếp tục · Phím 4 chọn Dễ."
-          : "Phím tắt: Enter kiểm tra / tiếp tục · Phím 4 chọn Dễ (khi gõ đúng) · 1–4 chọn đáp án (trắc nghiệm)."}
+        Phím tắt: Enter kiểm tra / tiếp tục · Phím 4 chọn Dễ (khi gõ đúng) · 1–4 chọn đáp án (trắc nghiệm).
       </p>
     </div>
   );

@@ -668,7 +668,7 @@ export default function AccountPage() {
           Cài đặt học tập
         </h2>
         <p className="mt-1 text-xs text-muted">
-          Tuỳ chỉnh cường độ ôn tập SRS phù hợp với lịch học hằng ngày của bạn.
+          Tuỳ chỉnh cường độ ôn tập phù hợp với lịch học hằng ngày của bạn.
         </p>
 
         <form onSubmit={handleSaveSettings} className="mt-4 space-y-4">

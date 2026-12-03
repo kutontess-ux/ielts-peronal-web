@@ -62,8 +62,8 @@ export async function POST() {
 
     const body =
       dueCount > 0
-        ? `Thông báo đẩy hoạt động! Bạn đang có ${dueCount} từ SRS đến hạn ôn hôm nay.`
-        : "Thông báo đẩy hoạt động tốt! Bạn sẽ nhận nhắc học 10 từ mỗi ngày & ôn tập SRS.";
+        ? `Thông báo đẩy hoạt động! Bạn đang có ${dueCount} từ đến hạn ôn hôm nay.`
+        : "Thông báo đẩy hoạt động tốt! Bạn sẽ nhận nhắc học 10 từ mỗi ngày & lịch ôn tập.";
 
     let sent = 0;
     let failed = 0;

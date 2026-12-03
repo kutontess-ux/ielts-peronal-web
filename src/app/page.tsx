@@ -159,7 +159,7 @@ export default function Home() {
           : dueCount > 0
           ? `${dueCount} từ đến hạn ôn hôm nay`
           : "Đã ôn xong hôm nay!",
-      badge: dueCount !== null && dueCount > 0 ? `${dueCount} từ cần ôn` : "SRS Leitner",
+      badge: dueCount !== null && dueCount > 0 ? `${dueCount} từ cần ôn` : "Ôn ngắt quãng",
       href: "/vocab/review",
       icon: Repeat,
       cta: dueCount && dueCount > 0 ? "Ôn ngay" : "Xem",
@@ -460,7 +460,7 @@ export default function Home() {
             <Library size={28} strokeWidth={1.5} className="text-brand-hover" />
             <div className="mt-3 font-bold">Từ vựng</div>
             <div className="mt-1 text-sm text-muted">
-              {totalWords !== null ? `${totalWords} từ · Flashcards & SRS` : "Flashcards, Kho từ & SRS"}
+              {totalWords !== null ? `${totalWords} từ · Flashcards & Ôn tập` : "Flashcards, Kho từ & Ôn tập"}
             </div>
           </Link>
 
