@@ -11,6 +11,7 @@ import {
   Eye,
   LogIn,
   LogOut,
+  MessageSquarePlus,
   Newspaper,
   PenLine,
   Settings,
@@ -21,6 +22,7 @@ import {
 import ThemeToggle from "@/components/ThemeToggle";
 import { UserAvatar } from "@/components/UserAvatar";
 import { VoiceSettingsModal } from "@/components/VoiceSettingsModal";
+import { FeedbackModal } from "@/components/FeedbackModal";
 import { notifySettingsUpdated } from "@/lib/due-events";
 import {
   ACCENT_OPTIONS,
@@ -60,6 +62,7 @@ export function SettingsModal({
   onSignOut,
 }: SettingsModalProps) {
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [ttsSettings, setTtsSettings] = useState<TtsSettings>(() => getTtsSettings());
   const [savingNotif, setSavingNotif] = useState(false);
 
@@ -77,14 +80,14 @@ export function SettingsModal({
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !voiceModalOpen) onClose();
+      if (e.key === "Escape" && !voiceModalOpen && !feedbackOpen) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKey);
     };
-  }, [isOpen, onClose, voiceModalOpen]);
+  }, [isOpen, onClose, voiceModalOpen, feedbackOpen]);
 
   if (!isOpen || typeof document === "undefined") return null;
 
@@ -332,6 +335,16 @@ export function SettingsModal({
                     <BarChart3 size={16} className="text-brand dark:text-brand-hover" />
                     <span className="truncate">Thống kê</span>
                   </Link>
+                  {me && (
+                    <button
+                      type="button"
+                      onClick={() => setFeedbackOpen(true)}
+                      className="col-span-2 flex items-center gap-2 rounded-xl bg-bg px-3 py-2.5 text-[13px] font-semibold text-ink transition hover:bg-card-hover"
+                    >
+                      <MessageSquarePlus size={16} className="text-brand dark:text-brand-hover" />
+                      <span>Góp ý cho quản trị viên</span>
+                    </button>
+                  )}
                   {me?.isAdmin && (
                     <Link
                       href="/admin"
@@ -445,6 +458,11 @@ export function SettingsModal({
       <VoiceSettingsModal
         isOpen={voiceModalOpen}
         onClose={() => setVoiceModalOpen(false)}
+      />
+
+      <FeedbackModal
+        isOpen={feedbackOpen}
+        onClose={() => setFeedbackOpen(false)}
       />
     </>
   );

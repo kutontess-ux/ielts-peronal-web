@@ -6,11 +6,14 @@ import { CharacterLoader } from "@/components/CharacterLoader";
 import {
   AlertTriangle,
   Check,
+  ChevronDown,
   Database,
   Loader2,
   Lock,
+  MessageSquare,
   Shield,
   Sparkles,
+  Trash2,
   Unlock,
   Users,
 } from "lucide-react";
@@ -36,6 +39,24 @@ type AdminData = {
   totalLegacy: number;
 };
 
+type FeedbackItem = {
+  id: number;
+  user_id: string | null;
+  user_email: string;
+  user_name: string;
+  category: "bug" | "feature" | "general";
+  message: string;
+  page_url: string;
+  status: "new" | "resolved";
+  created_at: string;
+};
+
+const FEEDBACK_CATEGORY_LABEL: Record<FeedbackItem["category"], string> = {
+  bug: "Báo lỗi",
+  feature: "Góp ý tính năng",
+  general: "Khác",
+};
+
 export default function AdminPage() {
   const [data, setData] = useState<AdminData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -44,6 +65,10 @@ export default function AdminPage() {
   const [claiming, setClaiming] = useState(false);
   const [limitDraft, setLimitDraft] = useState<Record<string, number>>({});
   const [msg, setMsg] = useState("");
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [feedbacks, setFeedbacks] = useState<FeedbackItem[] | null>(null);
+  const [feedbackLoading, setFeedbackLoading] = useState(false);
+  const [feedbackBusyId, setFeedbackBusyId] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -121,6 +146,67 @@ export default function AdminPage() {
       setErr((e as Error).message);
     } finally {
       setClaiming(false);
+    }
+  };
+
+  const loadFeedbacks = async () => {
+    setFeedbackLoading(true);
+    try {
+      const r = await fetch("/api/admin/feedback", { cache: "no-store" });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || "Không tải được danh sách góp ý");
+      setFeedbacks(j.feedbacks ?? []);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setFeedbackLoading(false);
+    }
+  };
+
+  const toggleFeedbackSection = () => {
+    const next = !feedbackOpen;
+    setFeedbackOpen(next);
+    if (next && feedbacks === null && !feedbackLoading) {
+      void loadFeedbacks();
+    }
+  };
+
+  const toggleFeedbackStatus = async (item: FeedbackItem) => {
+    setFeedbackBusyId(item.id);
+    const nextStatus = item.status === "new" ? "resolved" : "new";
+    try {
+      const r = await fetch("/api/admin/feedback", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: item.id, status: nextStatus }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || "Không cập nhật được trạng thái");
+      setFeedbacks((prev) =>
+        prev ? prev.map((f) => (f.id === item.id ? { ...f, status: nextStatus } : f)) : prev
+      );
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setFeedbackBusyId(null);
+    }
+  };
+
+  const deleteFeedback = async (id: number) => {
+    setFeedbackBusyId(id);
+    try {
+      const r = await fetch("/api/admin/feedback", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || "Không xoá được góp ý");
+      setFeedbacks((prev) => (prev ? prev.filter((f) => f.id !== id) : prev));
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setFeedbackBusyId(null);
     }
   };
 
@@ -334,6 +420,111 @@ export default function AdminPage() {
             </div>
           );
         })}
+      </div>
+
+      {/* Góp ý từ người dùng (tải khi mở để trang quản trị luôn nhẹ) */}
+      <div className="rounded-2xl border border-line bg-card">
+        <button
+          type="button"
+          onClick={toggleFeedbackSection}
+          className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition hover:bg-bg/50"
+        >
+          <div className="flex items-center gap-2.5">
+            <MessageSquare size={17} className="text-brand" />
+            <span className="text-sm font-bold text-ink">Góp ý từ người dùng</span>
+            {feedbacks && (
+              <span className="rounded-full bg-line px-2 py-0.5 text-[11px] font-bold text-muted">
+                {feedbacks.filter((f) => f.status === "new").length} mới / {feedbacks.length}
+              </span>
+            )}
+          </div>
+          <ChevronDown
+            size={16}
+            className={`text-muted transition-transform ${feedbackOpen ? "rotate-180" : ""}`}
+          />
+        </button>
+
+        {feedbackOpen && (
+          <div className="border-t border-line px-4 py-3.5">
+            {feedbackLoading ? (
+              <div className="flex items-center justify-center gap-2 py-6 text-xs text-muted">
+                <Loader2 size={15} className="animate-spin" />
+                Đang tải góp ý...
+              </div>
+            ) : !feedbacks || feedbacks.length === 0 ? (
+              <div className="py-6 text-center text-xs text-muted">
+                Chưa có góp ý nào từ người dùng.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {feedbacks.map((f) => {
+                  const busy = feedbackBusyId === f.id;
+                  return (
+                    <div
+                      key={f.id}
+                      className="rounded-xl border border-line bg-bg p-3.5 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-full bg-brand/15 px-2 py-0.5 text-[11px] font-bold text-brand-hover">
+                            {FEEDBACK_CATEGORY_LABEL[f.category] ?? f.category}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                              f.status === "new"
+                                ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                                : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                            }`}
+                          >
+                            {f.status === "new" ? "Mới" : "Đã xử lý"}
+                          </span>
+                          <span className="font-semibold text-ink">
+                            {f.user_name || f.user_email || "Ẩn danh"}
+                          </span>
+                          {f.user_email && (
+                            <span className="text-muted">({f.user_email})</span>
+                          )}
+                        </div>
+                        <span className="text-[11px] text-muted">
+                          {new Date(f.created_at).toLocaleString("vi-VN")}
+                        </span>
+                      </div>
+
+                      <p className="mt-2 whitespace-pre-wrap text-sm text-ink">{f.message}</p>
+
+                      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] text-muted">
+                          {f.page_url ? `Trang: ${f.page_url}` : ""}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => toggleFeedbackStatus(f)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1 text-[11px] font-semibold text-ink hover:border-brand disabled:opacity-50"
+                          >
+                            <Check size={12} />
+                            {f.status === "new" ? "Đánh dấu đã xử lý" : "Mở lại"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => deleteFeedback(f.id)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-rose-500/15 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-500/25 disabled:opacity-50 dark:text-rose-300"
+                            title="Xoá góp ý"
+                          >
+                            <Trash2 size={12} />
+                            Xoá
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

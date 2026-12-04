@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  BarChart3, Bell, BookOpen, ChevronRight, Eye, Folder, Home, Layers, LogIn, LogOut, Newspaper, PenLine, Repeat, Settings, Shield,
+  BarChart3, Bell, BookOpen, ChevronRight, Eye, Folder, Home, Layers, LogIn, LogOut, MessageSquarePlus, Newspaper, PenLine, Repeat, Settings, Shield,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -21,6 +21,7 @@ import ThemeToggle from "@/components/ThemeToggle";
 import { VoiceSettingsButton } from "@/components/VoiceSettingsModal";
 import { BrandLogo } from "@/components/BrandLogo";
 import { SettingsModal } from "@/components/SettingsModal";
+import { FeedbackModal } from "@/components/FeedbackModal";
 import { UserAvatar } from "@/components/UserAvatar";
 
 type Item = { href: string; label: string; icon: LucideIcon; exact?: boolean; badge?: number; soon?: boolean; soonLabel?: string };
@@ -189,6 +190,7 @@ export default function Sidebar() {
   const [notifSeen, setNotifSeen] = useState(true);
   const [notifyReviewDue, setNotifyReviewDue] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const { me, meLoaded, isAdmin, previewAsUser, togglePreviewAsUser, clearMe } = useMe({ skip: isAuthPage });
 
@@ -382,6 +384,16 @@ export default function Sidebar() {
         {(isAdmin ? SKILLS : SKILLS_DEV).map((i) => <NavLink key={i.href} item={i} path={path} />)}
 
         <div className="mt-auto space-y-2.5 pt-3">
+          {me && (
+            <button
+              type="button"
+              onClick={() => setFeedbackOpen(true)}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-line bg-bg px-3 py-2 text-xs font-semibold text-muted transition hover:border-brand/60 hover:text-ink"
+            >
+              <MessageSquarePlus size={14} />
+              Góp ý
+            </button>
+          )}
           <VoiceSettingsButton className="w-full justify-center" />
           <ThemeToggle variant="switch" />
           <UserFooter
@@ -395,6 +407,8 @@ export default function Sidebar() {
           />
         </div>
       </aside>
+
+      <FeedbackModal isOpen={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
     </>
   );
 }

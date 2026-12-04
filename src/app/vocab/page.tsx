@@ -1350,7 +1350,7 @@ function VocabLearnContent() {
     },
     [router, urlTab, selectedBookId]
   );
-  const [setFilter, setSetFilter] = useState<"all" | "unfoldered">("all");
+  const [setFilter, setSetFilter] = useState<"all" | "unstudied" | "unfoldered">("all");
   const [setSearch, setSetSearch] = useState("");
   const [enrollingId, setEnrollingId] = useState<string | null>(null);
   const [srsBanner, setSrsBanner] = useState<{ text: string; isErr?: boolean } | null>(null);
@@ -1698,10 +1698,17 @@ function VocabLearnContent() {
     [studySets, folderMap]
   );
 
+  const unstudiedSets = useMemo(
+    () => studySets.filter((s) => !s.lastStudiedAt && (s.studyCount ?? 0) === 0),
+    [studySets]
+  );
+
   const visibleSets = useMemo(() => {
     let base = studySets;
     if (activeFolder) {
       base = studySets.filter((s) => s.folderId === activeFolder.id);
+    } else if (setFilter === "unstudied") {
+      base = unstudiedSets;
     } else if (folders.length > 0 && setFilter === "unfoldered") {
       base = unfolderedSets;
     }
@@ -1714,7 +1721,7 @@ function VocabLearnContent() {
         folderName.toLowerCase().includes(q)
       );
     });
-  }, [activeFolder, studySets, folders.length, setFilter, unfolderedSets, setSearch, folderMap]);
+  }, [activeFolder, studySets, folders.length, setFilter, unstudiedSets, unfolderedSets, setSearch, folderMap]);
 
   const handleEnrollSet = async (set: StudySet, setWords: Word[]) => {
     if (setWords.length === 0 || enrollingId) return;
@@ -2399,7 +2406,7 @@ function VocabLearnContent() {
               </div>
             </div>
 
-            {activeTab === "sets" && folders.length > 0 && studySets.length > 0 && (
+            {activeTab === "sets" && studySets.length > 0 && (folders.length > 0 || unstudiedSets.length > 0) && (
               <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
@@ -2410,15 +2417,30 @@ function VocabLearnContent() {
                 >
                   Tất cả ({studySets.length})
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setSetFilter("unfoldered")}
-                  className={`rounded-full px-3 py-1 text-xs font-bold transition ${
-                    setFilter === "unfoldered" ? "bg-ink text-bg" : "bg-card text-muted hover:text-ink"
-                  }`}
-                >
-                  Chưa vào thư mục ({unfolderedSets.length})
-                </button>
+                {unstudiedSets.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSetFilter("unstudied")}
+                    className={`rounded-full px-3 py-1 text-xs font-bold transition ${
+                      setFilter === "unstudied"
+                        ? "bg-amber-500 text-white"
+                        : "bg-card text-amber-700 hover:text-amber-800 dark:text-amber-300 dark:hover:text-amber-200"
+                    }`}
+                  >
+                    Chưa học ({unstudiedSets.length})
+                  </button>
+                )}
+                {folders.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSetFilter("unfoldered")}
+                    className={`rounded-full px-3 py-1 text-xs font-bold transition ${
+                      setFilter === "unfoldered" ? "bg-ink text-bg" : "bg-card text-muted hover:text-ink"
+                    }`}
+                  >
+                    Chưa vào thư mục ({unfolderedSets.length})
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -2589,7 +2611,11 @@ function VocabLearnContent() {
           </div>
         ) : visibleSets.length === 0 ? (
           <div className="rounded-2xl bg-card p-8 text-center text-sm text-muted">
-            Tất cả học phần đều đã được sắp xếp vào thư mục.
+            {setFilter === "unstudied"
+              ? "Tuyệt vời! Bạn đã học qua tất cả học phần rồi."
+              : setSearch.trim()
+              ? "Không tìm thấy học phần nào phù hợp."
+              : "Tất cả học phần đều đã được sắp xếp vào thư mục."}
           </div>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -2600,6 +2626,7 @@ function VocabLearnContent() {
               const busy = enrollingId === s.id;
               const setFolder = s.folderId ? folderMap.get(s.folderId) : null;
               const menuOpen = openMenuSetId === s.id;
+              const isUnstudied = !s.lastStudiedAt && (s.studyCount ?? 0) === 0;
               return (
                 <div
                   key={s.id}
@@ -2626,8 +2653,15 @@ function VocabLearnContent() {
                         <QuizletSetIcon size={22} />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <div className="break-words text-base font-bold text-ink">
-                          {s.title}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="break-words text-base font-bold text-ink">
+                            {s.title}
+                          </span>
+                          {isUnstudied && (
+                            <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                              Chưa học
+                            </span>
+                          )}
                         </div>
                         <div className="mt-1 flex min-w-0 items-center gap-1.5 text-xs font-medium text-muted">
                           <span className="shrink-0 whitespace-nowrap">{setWords.length} thuật ngữ</span>
