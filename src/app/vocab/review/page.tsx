@@ -2080,8 +2080,8 @@ export default function Review() {
                     : "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300"
               }`}
             >
-              <div className="flex items-center justify-center gap-2 text-lg font-bold">
-                {feedback.isCorrect ? <CheckCircle2 size={20} /> : <XCircle size={20} />}
+              <div className="flex items-center justify-center gap-1.5 text-sm font-semibold">
+                {feedback.isCorrect ? <CheckCircle2 size={16} /> : <XCircle size={16} />}
                 {feedback.isCorrect
                   ? feedback.isTypo
                     ? "Chính xác (gần đúng chính tả)!"
@@ -2135,11 +2135,11 @@ export default function Review() {
                 </div>
               )}
 
-              <div className="mt-3 text-2xl font-bold text-ink">{card.word}</div>
-              {card.ipa && <div className="text-sm text-muted">{card.ipa}</div>}
               {(card.vi || card.en) && (
-                <div className="mt-1 text-sm font-semibold text-ink/90">{card.vi || card.en}</div>
+                <div className="mt-3 text-lg font-bold text-ink">{card.vi || card.en}</div>
               )}
+              <div className="mt-1.5 text-sm font-semibold text-ink/80">{card.word}</div>
+              {card.ipa && <div className="text-xs text-muted">{card.ipa}</div>}
               {!feedback.isCorrect && !feedback.meaningMatch && (
                 <div className="mt-1 text-xs opacity-90">Bạn đã chọn/nhập: {feedback.typed}</div>
               )}
@@ -2148,7 +2148,7 @@ export default function Review() {
                   “{activeExample}”
                 </div>
               )}
-              <div className="mt-3 text-xs font-semibold">
+              <div className="mt-3 text-[11px] font-normal opacity-80">
                 {!feedback.isCorrect
                   ? `Lại (Again) · Hỏi lại sau ít nhất 5 thẻ trong phiên${isAdmin ? ` (${feedback.nextLabel})` : ""}`
                   : feedback.wasRetry
@@ -2171,7 +2171,7 @@ export default function Review() {
                 onClick={goNext}
                 className="inline-flex items-center gap-2 rounded-full bg-brand px-7 py-3 text-sm font-bold text-white hover:bg-brand-hover hover:text-bg"
               >
-                Tiếp tục (Enter) <ArrowRight size={16} />
+                Tiếp tục <ArrowRight size={16} />
               </button>
               {feedback.canChooseEasy && feedback.easyLabel && (
                 <button
