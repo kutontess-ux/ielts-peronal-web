@@ -38,7 +38,24 @@
   --color-muted: var(--muted);
   --color-brand: var(--brand);
   --color-brand-hover: var(--brand-hover);
-  --font-sans: var(--font-main), "Helvetica Neue", Arial, sans-serif;
+  --font-sans: var(--font-active, var(--font-nunito)), "Helvetica Neue", Arial, sans-serif;
+}
+
+:root,
+[data-font="nunito"] {
+  --font-active: var(--font-nunito);
+}
+
+[data-font="jakarta"] {
+  --font-active: var(--font-jakarta);
+}
+
+[data-font="be-vietnam"] {
+  --font-active: var(--font-be-vietnam);
+}
+
+[data-font="inter"] {
+  --font-active: var(--font-inter);
 }
 
 @layer base {

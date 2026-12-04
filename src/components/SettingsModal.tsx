@@ -30,6 +30,7 @@ import {
   TtsSettings,
   getTtsSettings,
 } from "@/lib/tts";
+import { FONT_OPTIONS, useAppFont } from "@/lib/font";
 import type { MeInfo } from "@/lib/use-me";
 
 interface SettingsModalProps {
@@ -65,6 +66,7 @@ export function SettingsModal({
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [ttsSettings, setTtsSettings] = useState<TtsSettings>(() => getTtsSettings());
   const [savingNotif, setSavingNotif] = useState(false);
+  const { font, setAppFont } = useAppFont();
 
   useEffect(() => {
     const onTtsChange = (e: Event) => {
@@ -160,12 +162,38 @@ export function SettingsModal({
 
             {/* Body */}
             <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-              {/* 1. Giao diện Sáng / Tối */}
-              <div className="rounded-2xl border border-line bg-card p-3.5">
-                <div className="mb-2.5 text-[12px] font-bold uppercase tracking-wider text-muted">
+              {/* 1. Giao diện Sáng / Tối & Phông chữ */}
+              <div className="space-y-3 rounded-2xl border border-line bg-card p-3.5">
+                <div className="text-[12px] font-bold uppercase tracking-wider text-muted">
                   Giao diện
                 </div>
                 <ThemeToggle variant="switch" />
+                <div>
+                  <div className="mb-1.5 text-[12px] font-semibold text-muted">
+                    Phông chữ
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {FONT_OPTIONS.map((opt) => {
+                      const active = font === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setAppFont(opt.id)}
+                          style={{ fontFamily: opt.previewFamily }}
+                          className={`rounded-xl border px-3 py-2 text-left transition ${
+                            active
+                              ? "border-brand bg-brand/10 text-ink"
+                              : "border-line bg-bg text-ink hover:bg-card-hover"
+                          }`}
+                        >
+                          <div className="text-[13px] font-bold leading-tight">{opt.label}</div>
+                          <div className="mt-0.5 text-[11px] text-muted">{opt.desc}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
               {/* 2. Âm thanh & Giọng đọc */}

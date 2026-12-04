@@ -1,16 +1,31 @@
 import { Suspense } from "react";
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
-import { Outfit } from "next/font/google";
+import { Be_Vietnam_Pro, Inter, Nunito, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import Sidebar from "@/components/Sidebar";
 import ActivityMonitor from "@/components/ActivityMonitor";
 import SwRegistrar from "@/components/SwRegistrar";
 
-// Outfit: font hình học miễn phí, gần giống Hurme Geometric Sans No.2 của Quizlet
-const outfit = Outfit({
-  variable: "--font-main",
-  subsets: ["latin", "latin-ext"],
+const nunito = Nunito({
+  variable: "--font-nunito",
+  subsets: ["latin", "vietnamese"],
+});
+
+const plusJakartaSans = Plus_Jakarta_Sans({
+  variable: "--font-jakarta",
+  subsets: ["latin", "vietnamese"],
+});
+
+const beVietnamPro = Be_Vietnam_Pro({
+  variable: "--font-be-vietnam",
+  subsets: ["latin", "vietnamese"],
+  weight: ["400", "500", "600", "700", "800"],
+});
+
+const inter = Inter({
+  variable: "--font-inter",
+  subsets: ["latin", "vietnamese"],
 });
 
 export const metadata: Metadata = {
@@ -34,11 +49,17 @@ export const viewport: Viewport = {
 
 const GA_MEASUREMENT_ID = "G-0GHTWQEBV6";
 
-const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("ielts_theme_v1");var d=t==="light"?"light":"dark";var r=document.documentElement;r.classList.toggle("dark",d==="dark");r.classList.toggle("light",d==="light");r.setAttribute("data-theme",d);r.style.colorScheme=d;var c=d==="light"?"#f6f7fb":"#0a092d";document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){m.setAttribute("content",c);});}catch(e){}})();`;
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("ielts_theme_v1");var d=t==="light"?"light":"dark";var r=document.documentElement;r.classList.toggle("dark",d==="dark");r.classList.toggle("light",d==="light");r.setAttribute("data-theme",d);r.style.colorScheme=d;var c=d==="light"?"#f6f7fb":"#0a092d";document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){m.setAttribute("content",c);});var f=localStorage.getItem("ielts_font_v1");r.setAttribute("data-font",(f==="nunito"||f==="jakarta"||f==="be-vietnam"||f==="inter")?f:"nunito");}catch(e){}})();`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="vi" data-theme="dark" className={`${outfit.variable} dark min-h-dvh antialiased`} suppressHydrationWarning>
+    <html
+      lang="vi"
+      data-theme="dark"
+      data-font="nunito"
+      className={`${nunito.variable} ${plusJakartaSans.variable} ${beVietnamPro.variable} ${inter.variable} dark min-h-dvh antialiased`}
+      suppressHydrationWarning
+    >
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
