@@ -32,6 +32,7 @@ import { notifyDueUpdated, updateDueSummaryCache } from "@/lib/due-events";
 import { useMe } from "@/lib/use-me";
 import { speakVietnamese, speakWord as speakTts } from "@/lib/tts";
 import { VoiceSettingsButton } from "@/components/VoiceSettingsModal";
+import { FONT_OPTIONS, useAppFont } from "@/lib/font";
 import {
   checkRecallSoftMatch,
   checkVietnameseMeaningMatch,
@@ -379,6 +380,7 @@ export default function Review() {
 
   // Settings modal state
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const { font, setAppFont } = useAppFont();
   const [draftSettings, setDraftSettings] = useState<UserSettings>(DEFAULT_USER_SETTINGS);
   const [savingSettings, setSavingSettings] = useState(false);
 
@@ -1198,7 +1200,7 @@ export default function Review() {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
       <form
         onSubmit={handleSaveSettings}
-        className="w-full max-w-md rounded-3xl bg-card p-6 shadow-2xl"
+        className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-3xl bg-card p-6 shadow-2xl"
       >
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold">Cài đặt ôn tập</h2>
@@ -1340,6 +1342,32 @@ export default function Review() {
               >
                 Kết hợp
               </button>
+            </div>
+          </div>
+
+          <div className="border-t border-line pt-3">
+            <span className="font-semibold">Phông chữ</span>
+            <p className="text-xs text-muted">Đổi phông chữ hiển thị cho toàn bộ trang web.</p>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              {FONT_OPTIONS.map((opt) => {
+                const active = font === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setAppFont(opt.id)}
+                    style={{ fontFamily: opt.previewFamily }}
+                    className={`rounded-xl border px-3 py-2 text-left transition ${
+                      active
+                        ? "border-brand bg-brand/15 text-ink"
+                        : "border-line bg-bg text-ink hover:bg-card-hover"
+                    }`}
+                  >
+                    <div className="text-xs font-bold leading-tight">{opt.label}</div>
+                    <div className="mt-0.5 text-[11px] text-muted">{opt.desc}</div>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

@@ -49,14 +49,14 @@ export const viewport: Viewport = {
 
 const GA_MEASUREMENT_ID = "G-0GHTWQEBV6";
 
-const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("ielts_theme_v1");var d=t==="light"?"light":"dark";var r=document.documentElement;r.classList.toggle("dark",d==="dark");r.classList.toggle("light",d==="light");r.setAttribute("data-theme",d);r.style.colorScheme=d;var c=d==="light"?"#f6f7fb":"#0a092d";document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){m.setAttribute("content",c);});var f=localStorage.getItem("ielts_font_v1");r.setAttribute("data-font",(f==="nunito"||f==="jakarta"||f==="be-vietnam"||f==="inter")?f:"nunito");}catch(e){}})();`;
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("ielts_theme_v1");var d=t==="light"?"light":"dark";var r=document.documentElement;r.classList.toggle("dark",d==="dark");r.classList.toggle("light",d==="light");r.setAttribute("data-theme",d);r.style.colorScheme=d;var c=d==="light"?"#f6f7fb":"#0a092d";document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){m.setAttribute("content",c);});var f=localStorage.getItem("ielts_font_v1");r.setAttribute("data-font",(f==="nunito"||f==="jakarta"||f==="be-vietnam"||f==="inter")?f:"jakarta");}catch(e){}})();`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="vi"
       data-theme="dark"
-      data-font="nunito"
+      data-font="jakarta"
       className={`${nunito.variable} ${plusJakartaSans.variable} ${beVietnamPro.variable} ${inter.variable} dark min-h-dvh antialiased`}
       suppressHydrationWarning
     >

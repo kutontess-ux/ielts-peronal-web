@@ -6,7 +6,7 @@ export type AppFont = "nunito" | "jakarta" | "be-vietnam" | "inter";
 
 export const FONT_STORAGE_KEY = "ielts_font_v1";
 const FONT_EVENT = "ielts-font-change";
-const DEFAULT_FONT: AppFont = "nunito";
+const DEFAULT_FONT: AppFont = "jakarta";
 
 export const FONT_OPTIONS: Array<{
   id: AppFont;
@@ -15,21 +15,15 @@ export const FONT_OPTIONS: Array<{
   previewFamily: string;
 }> = [
   {
-    id: "nunito",
-    label: "Nunito",
-    desc: "Bo tròn thân thiện",
-    previewFamily: "var(--font-nunito), sans-serif",
-  },
-  {
     id: "jakarta",
     label: "Plus Jakarta Sans",
-    desc: "Hiện đại, hình học",
+    desc: "Đậm, hiện đại",
     previewFamily: "var(--font-jakarta), sans-serif",
   },
   {
     id: "be-vietnam",
     label: "Be Vietnam Pro",
-    desc: "Chuẩn tiếng Việt",
+    desc: "Chắc nét, chuẩn Việt",
     previewFamily: "var(--font-be-vietnam), sans-serif",
   },
   {
@@ -37,6 +31,12 @@ export const FONT_OPTIONS: Array<{
     label: "Inter",
     desc: "Sắc nét, tối giản",
     previewFamily: "var(--font-inter), sans-serif",
+  },
+  {
+    id: "nunito",
+    label: "Nunito",
+    desc: "Bo tròn mềm mại",
+    previewFamily: "var(--font-nunito), sans-serif",
   },
 ];
 
