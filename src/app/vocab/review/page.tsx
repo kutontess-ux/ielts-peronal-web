@@ -2080,8 +2080,8 @@ export default function Review() {
                     : "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300"
               }`}
             >
-              <div className="flex items-center justify-center gap-1.5 text-sm font-semibold">
-                {feedback.isCorrect ? <CheckCircle2 size={16} /> : <XCircle size={16} />}
+              <div className="flex items-center justify-center gap-1 text-xs font-semibold">
+                {feedback.isCorrect ? <CheckCircle2 size={14} /> : <XCircle size={14} />}
                 {feedback.isCorrect
                   ? feedback.isTypo
                     ? "Chính xác (gần đúng chính tả)!"
@@ -2136,10 +2136,10 @@ export default function Review() {
               )}
 
               {(card.vi || card.en) && (
-                <div className="mt-3 text-lg font-bold text-ink">{card.vi || card.en}</div>
+                <div className="mt-3 break-words text-3xl font-bold text-ink sm:text-4xl">
+                  {card.vi || card.en}
+                </div>
               )}
-              <div className="mt-1.5 text-sm font-semibold text-ink/80">{card.word}</div>
-              {card.ipa && <div className="text-xs text-muted">{card.ipa}</div>}
               {!feedback.isCorrect && !feedback.meaningMatch && (
                 <div className="mt-1 text-xs opacity-90">Bạn đã chọn/nhập: {feedback.typed}</div>
               )}
