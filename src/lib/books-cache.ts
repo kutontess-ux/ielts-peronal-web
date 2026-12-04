@@ -73,7 +73,7 @@ async function fetchBookWordsParallel(db: ReturnType<typeof supabaseAdmin>): Pro
         .select(BOOK_WORD_COLUMNS)
         .eq("status", "approved")
         .like("source", "book-%")
-        .order("created_at", { ascending: false })
+        .order("id", { ascending: true })
         .range(from, from + CHUNK - 1);
       if (error) throw new Error(error.message);
       return ((data ?? []) as RawBookWordRow[]).map(mapBookWord);

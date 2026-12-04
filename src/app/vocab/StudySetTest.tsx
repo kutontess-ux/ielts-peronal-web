@@ -38,6 +38,7 @@ export type TestCompletionPayload = {
   unknownCount: number;
   totalCount: number;
   scorePct: number;
+  learnedWordIds?: number[];
 };
 
 type AnswerWith = "both" | "term" | "meaning";
@@ -722,6 +723,17 @@ export default function StudySetTest({
 
     setGradedItems(results);
 
+    const wrongWordIdSet = new Set(
+      results.filter((r) => !r.isCorrect).map((r) => r.word.id)
+    );
+    const learnedWordIds = Array.from(
+      new Set(
+        results
+          .filter((r) => r.isCorrect && !wrongWordIdSet.has(r.word.id))
+          .map((r) => r.word.id)
+      )
+    );
+
     // Ghi nhận phiên học & cập nhật lịch ôn học phần + thêm từ mới vào SRS
     recordStudySetSession({ setId, title, wordCount: testWords.length });
     const scheduleRes = onCompleted?.({
@@ -729,14 +741,11 @@ export default function StudySetTest({
       unknownCount,
       totalCount,
       scorePct,
+      learnedWordIds,
     });
     if (scheduleRes) {
       setReviewSchedule(scheduleRes);
     }
-
-    const wrongWordIdSet = new Set(
-      results.filter((r) => !r.isCorrect).map((r) => r.word.id)
-    );
     const correctOnly = Array.from(
       new Map(
         results

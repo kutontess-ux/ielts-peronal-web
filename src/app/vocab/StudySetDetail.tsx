@@ -7,6 +7,7 @@ import {
   ArrowRight,
   BookmarkCheck,
   BookmarkPlus,
+  CheckCircle2,
   ClipboardCheck,
   FolderInput,
   FolderPlus,
@@ -32,6 +33,19 @@ import { levelColor, type Word } from "@/lib/mock";
 import { type StudyFolder, type StudySet } from "@/lib/study-sets";
 import { speakWord } from "@/lib/tts";
 import { VoiceSettingsButton } from "@/components/VoiceSettingsModal";
+import type { BookStageStatus } from "@/lib/book-stages";
+
+export type StageDetailProgressInfo = {
+  stageNumber: number;
+  totalStages: number;
+  status: BookStageStatus;
+  learnedCount: number;
+  totalCount: number;
+  percent: number;
+  bestScore: number | null;
+  nextStageHref?: string | null;
+  nextStageLabel?: string | null;
+};
 
 export default function StudySetDetail({
   studySet,
@@ -50,6 +64,8 @@ export default function StudySetDetail({
   onDelete,
   onSaveToPersonal,
   onSaveToFolder,
+  stageProgress,
+  onOpenNextStage,
 }: {
   studySet: StudySet;
   folder?: StudyFolder | null;
@@ -69,6 +85,8 @@ export default function StudySetDetail({
   onDelete: () => void;
   onSaveToPersonal?: () => void;
   onSaveToFolder?: () => void;
+  stageProgress?: StageDetailProgressInfo | null;
+  onOpenNextStage?: () => void;
 }) {
   const [shuffledIds, setShuffledIds] = useState<number[] | null>(null);
   const [idx, setIdx] = useState(0);
@@ -234,7 +252,12 @@ export default function StudySetDetail({
           onClick={onBack}
           className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line bg-card px-3.5 py-1.5 text-xs font-bold text-muted transition hover:border-brand-hover hover:text-ink"
         >
-          <ArrowLeft size={14} /> {readOnly ? "Quay lại Bộ sách" : "Học phần của bạn"}
+          <ArrowLeft size={14} />{" "}
+          {stageProgress
+            ? "Quay lại Lộ trình chặng"
+            : readOnly
+              ? "Quay lại Bộ sách"
+              : "Học phần của bạn"}
         </button>
 
         <div className="flex flex-wrap items-center justify-end gap-2">
@@ -393,6 +416,71 @@ export default function StudySetDetail({
           >
             Đóng
           </button>
+        </div>
+      )}
+
+      {stageProgress && (
+        <div
+          className={`rounded-2xl border p-4 transition ${
+            stageProgress.status === "completed"
+              ? "border-emerald-500/35 bg-emerald-500/10"
+              : stageProgress.status === "in_progress"
+                ? "border-amber-400/50 bg-amber-400/10"
+                : "border-line bg-card"
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full bg-ink px-2.5 py-0.5 text-[11px] font-bold text-bg">
+                Chặng {stageProgress.stageNumber} / {stageProgress.totalStages}
+              </span>
+              {stageProgress.status === "completed" ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500 px-2.5 py-0.5 text-[11px] font-bold text-white">
+                  <CheckCircle2 size={12} /> Đã hoàn thành
+                  {stageProgress.bestScore != null ? ` (${stageProgress.bestScore}%)` : ""}
+                </span>
+              ) : stageProgress.status === "in_progress" ? (
+                <span className="rounded-full bg-amber-400 px-2.5 py-0.5 text-[11px] font-bold text-slate-950">
+                  Đang học · {stageProgress.percent}%
+                </span>
+              ) : (
+                <span className="rounded-full bg-bg px-2.5 py-0.5 text-[11px] font-semibold text-muted">
+                  Chưa học
+                </span>
+              )}
+              <span className="text-xs font-semibold text-muted">
+                Đã học {stageProgress.learnedCount}/{stageProgress.totalCount} từ
+              </span>
+            </div>
+
+            {onOpenNextStage && stageProgress.nextStageLabel && (
+              <button
+                type="button"
+                onClick={onOpenNextStage}
+                className="inline-flex items-center gap-1 rounded-full bg-brand px-3.5 py-1 text-xs font-bold text-white transition hover:bg-brand-hover"
+              >
+                {stageProgress.nextStageLabel} <ArrowRight size={13} />
+              </button>
+            )}
+          </div>
+
+          <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-bg">
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${
+                stageProgress.status === "completed"
+                  ? "bg-emerald-500"
+                  : "bg-amber-400"
+              }`}
+              style={{ width: `${Math.min(100, Math.max(0, stageProgress.percent))}%` }}
+            />
+          </div>
+
+          {stageProgress.status !== "completed" && (
+            <div className="mt-2 text-[11px] text-muted">
+              Mẹo: Hoàn thành chế độ <b className="text-ink">Học</b> hoặc{" "}
+              <b className="text-ink">Kiểm tra</b> đạt từ <b className="text-ink">70%</b> trở lên để đánh dấu hoàn thành chặng này.
+            </div>
+          )}
         </div>
       )}
 

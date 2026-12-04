@@ -18,6 +18,19 @@ import { useMe } from "@/lib/use-me";
 import BookSection from "@/app/vocab/bank/BookSection";
 import { WordGrid as SharedWordGrid } from "@/components/vocab/WordGrid";
 import {
+  buildBookStages,
+  findBookStageByQuery,
+  parseBookStageId,
+  resolveStageProgress,
+  type BookStage,
+  type BookStageMode,
+} from "@/lib/book-stages";
+import {
+  ensureBookProgressSynced,
+  recordBookStageSession,
+  useBookProgress,
+} from "@/lib/book-progress";
+import {
   completeStudySetReview,
   createStudyFolder,
   createStudySet,
@@ -37,7 +50,7 @@ import {
   type StudySet,
 } from "@/lib/study-sets";
 import Flashcards from "./Flashcards";
-import StudySetDetail from "./StudySetDetail";
+import StudySetDetail, { type StageDetailProgressInfo } from "./StudySetDetail";
 import StudySetLearn from "./StudySetLearn";
 import StudySetMatch from "./StudySetMatch";
 import StudySetTest from "./StudySetTest";
@@ -427,7 +440,7 @@ function StudySetModal({
     e.preventDefault();
     if (!title.trim() || manualBusy) return;
 
-    let finalIds = new Set(selectedIds);
+    const finalIds = new Set(selectedIds);
     const hasStartedManual = manualCards.some((c) => c.term.trim() || c.definition.trim());
     if (hasStartedManual) {
       const addedIds = await commitManualCards();
@@ -1282,6 +1295,7 @@ function VocabLearnContent() {
     if (!qSource.startsWith("book-")) return null;
     return {
       source: qSource,
+      stageId: searchParams.get("stageId") ?? null,
       tier: searchParams.get("tier") ?? null,
       topic: searchParams.get("topic") ?? null,
       part: Math.max(1, Number(searchParams.get("part") || "1") || 1),
@@ -1380,6 +1394,7 @@ function VocabLearnContent() {
   const studySets = useStudySets();
   const folders = useStudyFolders();
   const reviewConfig = useStudySetReviewConfig();
+  const { stageMap: bookStageMap, reviewedWordIds: bookReviewedWordIds } = useBookProgress();
   const { isAdmin } = useMe();
 
   useEffect(() => {
@@ -1527,41 +1542,62 @@ function VocabLearnContent() {
   const folderMap = useMemo(() => new Map(folders.map((f) => [f.id, f])), [folders]);
   const activeFolder = activeFolderId ? folderMap.get(activeFolderId) ?? null : null;
 
-  const virtualBookModule = useMemo<{ studySet: StudySet; words: Word[] } | null>(() => {
-    if (!bookModuleQuery) return null;
-    const CHUNK_SIZE = 65;
-    const filtered = bookWords.filter((w) => {
-      if (w.source !== bookModuleQuery.source) return false;
-      if (bookModuleQuery.tier) {
-        const tierLabel = ["C1", "C2"].includes(w.level)
-          ? "Advanced"
-          : w.level === "B2"
-          ? "Intermediate"
-          : "Beginner";
-        if (tierLabel.toLowerCase() !== bookModuleQuery.tier.toLowerCase()) return false;
-      }
-      if (bookModuleQuery.topic && (w.topic || "General") !== bookModuleQuery.topic) {
-        return false;
-      }
-      return true;
+  const virtualBookModule = useMemo<{
+    studySet: StudySet;
+    words: Word[];
+    stage: BookStage;
+    totalStages: number;
+    nextStage: BookStage | null;
+  } | null>(() => {
+    if (!bookModuleQuery || bookWords.length === 0) return null;
+    const found = findBookStageByQuery(bookModuleQuery.source, bookWords, {
+      stageId: bookModuleQuery.stageId,
+      tier: bookModuleQuery.tier,
+      topic: bookModuleQuery.topic,
+      part: bookModuleQuery.part,
     });
-    const totalParts = Math.max(1, Math.ceil(filtered.length / CHUNK_SIZE));
-    const safePart = Math.min(bookModuleQuery.part, totalParts);
-    const slice = filtered.slice((safePart - 1) * CHUNK_SIZE, safePart * CHUNK_SIZE);
-    const tierPart = bookModuleQuery.tier ? `${bookModuleQuery.tier} ` : "";
-    const topicPart = bookModuleQuery.topic || "Tổng hợp";
-    const partSuffix = totalParts > 1 ? ` – Phần ${safePart}` : "";
+    if (!found) return null;
+    const allStages = buildBookStages(bookModuleQuery.source, bookWords);
+    const nextStage =
+      allStages.find((s) => s.stageNumber === found.stage.stageNumber + 1) ?? null;
+
     return {
       studySet: {
-        id: `book:${bookModuleQuery.source}:${bookModuleQuery.tier ?? "all"}:${bookModuleQuery.topic ?? "all"}:p${safePart}`,
-        title: `IELTS: ${tierPart}${topicPart}${partSuffix}`,
-        desc: `Học phần từ Bộ sách (${slice.length} thẻ)`,
-        wordIds: slice.map((w) => w.id),
+        id: found.stage.id,
+        title: found.stage.detailTitle,
+        desc: `${found.stage.cefrLabel} · ${found.stage.words.length} từ trong chặng`,
+        wordIds: found.stage.words.map((w) => w.id),
         createdAt: "",
       },
-      words: slice,
+      words: found.stage.words,
+      stage: found.stage,
+      totalStages: found.totalStages,
+      nextStage,
     };
   }, [bookModuleQuery, bookWords]);
+
+  const activeStageProgressInfo = useMemo<StageDetailProgressInfo | null>(() => {
+    if (!virtualBookModule) return null;
+    const sp = resolveStageProgress(
+      virtualBookModule.stage,
+      bookStageMap,
+      bookReviewedWordIds
+    );
+    const next = virtualBookModule.nextStage;
+    return {
+      stageNumber: virtualBookModule.stage.stageNumber,
+      totalStages: virtualBookModule.totalStages,
+      status: sp.status,
+      learnedCount: sp.learnedCount,
+      totalCount: sp.totalCount,
+      percent: sp.percent,
+      bestScore: sp.bestScore,
+      nextStageHref: next
+        ? `/vocab?source=${encodeURIComponent(next.bookId)}&stageId=${encodeURIComponent(next.id)}&tier=${encodeURIComponent(next.tier)}&topic=${encodeURIComponent(next.topic)}&part=${next.part}`
+        : null,
+      nextStageLabel: next ? `Chặng ${next.stageNumber}` : null,
+    };
+  }, [virtualBookModule, bookStageMap, bookReviewedWordIds]);
 
   const existingSavedBookSet = useMemo(() => {
     if (!virtualBookModule) return null;
@@ -1733,6 +1769,7 @@ function VocabLearnContent() {
         { priority: SRS_SOURCE_PRIORITY.USER, candidateWords: setWords }
       );
       notifyDueUpdated();
+      ensureBookProgressSynced(true);
       await reloadWords();
       setSrsBanner({
         text:
@@ -1750,14 +1787,35 @@ function VocabLearnContent() {
   };
 
   const handleSessionCompleted = useCallback(
-    (setId: string, scorePct: number) => {
-      if (setId.startsWith("book:")) return null;
+    (
+      setId: string,
+      mode: BookStageMode,
+      scorePct: number,
+      learnedWordIds: number[] = []
+    ) => {
+      if (setId.startsWith("book:")) {
+        const parsed = parseBookStageId(setId);
+        const bookId = parsed?.bookId || bookModuleQuery?.source || "";
+        if (bookId) {
+          recordBookStageSession({
+            bookId,
+            stageId: setId,
+            mode,
+            scorePct,
+            learnedWordIds,
+          });
+        }
+        setNowMs(Date.now());
+        void reloadWords();
+        return null;
+      }
+      if (mode === "match") return null;
       const result = completeStudySetReview(setId, scorePct);
       setNowMs(Date.now());
       void reloadWords();
       return result;
     },
-    [reloadWords]
+    [bookModuleQuery?.source, reloadWords]
   );
 
   if (activeSession) {
@@ -1773,7 +1831,14 @@ function VocabLearnContent() {
           onSwitchToFlashcards={() =>
             setActiveSession((prev) => (prev ? { ...prev, mode: "flashcards" } : null))
           }
-          onCompleted={(res) => handleSessionCompleted(activeSession.id, res.scorePct)}
+          onCompleted={(res) =>
+            handleSessionCompleted(
+              activeSession.id,
+              "learn",
+              res.scorePct,
+              res.learnedWordIds ?? []
+            )
+          }
         />
       );
     }
@@ -1786,7 +1851,14 @@ function VocabLearnContent() {
           wordPool={bookModuleQuery ? bookWords : words}
           isAdmin={isAdmin}
           onBack={() => setActiveSession(null)}
-          onCompleted={(res) => handleSessionCompleted(activeSession.id, res.scorePct)}
+          onCompleted={(res) =>
+            handleSessionCompleted(
+              activeSession.id,
+              "test",
+              res.scorePct,
+              res.learnedWordIds ?? []
+            )
+          }
         />
       );
     }
@@ -1797,6 +1869,16 @@ function VocabLearnContent() {
           title={activeSession.title}
           words={activeSession.words}
           onBack={() => setActiveSession(null)}
+          onCompleted={(res) => {
+            if (activeSession.id.startsWith("book:")) {
+              handleSessionCompleted(
+                activeSession.id,
+                "match",
+                100,
+                res.matchedWordIds
+              );
+            }
+          }}
         />
       );
     }
@@ -1810,7 +1892,14 @@ function VocabLearnContent() {
         onSwitchToLearn={() =>
           setActiveSession((prev) => (prev ? { ...prev, mode: "learn" } : null))
         }
-        onCompleted={(res) => handleSessionCompleted(activeSession.id, res.scorePct)}
+        onCompleted={(res) =>
+          handleSessionCompleted(
+            activeSession.id,
+            "flashcards",
+            res.scorePct,
+            res.learnedWordIds ?? []
+          )
+        }
       />
     );
   }
@@ -1860,6 +1949,15 @@ function VocabLearnContent() {
             enrolling={enrollingId === activeDetailSet.id}
             readOnly={isVirtualBook}
             savedToPersonal={Boolean(existingSavedBookSet)}
+            stageProgress={isVirtualBook ? activeStageProgressInfo : null}
+            onOpenNextStage={
+              isVirtualBook && activeStageProgressInfo?.nextStageHref
+                ? () =>
+                    router.push(activeStageProgressInfo.nextStageHref!, {
+                      scroll: false,
+                    })
+                : undefined
+            }
             onSaveToPersonal={() => handleSaveBookModuleToPersonal()}
             onSaveToFolder={() => {
               setNewBookFolderName("");

@@ -4,26 +4,132 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
+  ArrowRight,
+  Atom,
   BookMarked,
   Bot,
+  Briefcase,
   Check,
+  CheckCircle2,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
+  Compass,
+  Cpu,
+  GraduationCap,
+  HeartPulse,
+  Landmark,
   Layers,
   LayoutGrid,
+  Leaf,
   Loader2,
+  Newspaper,
+  Palette,
+  Play,
   Plus,
   Repeat,
+  Scale,
   Search,
   Sparkles,
   Trash2,
+  TrendingUp,
+  Trophy,
+  Users,
+  type LucideIcon,
 } from "lucide-react";
 import { levelColor, type Word } from "@/lib/mock";
 import { enrollWordsInSrs, SRS_SOURCE_PRIORITY } from "@/lib/srs";
 import { notifyDueUpdated } from "@/lib/due-events";
 import { setActivityLabel } from "@/lib/activity";
 import ExportButton from "@/components/ExportPanel";
-import { BadgePickerModal, CardBadge, EditBadgeButton, useCardBadges } from "@/components/CardBadgePicker";
+import {
+  BadgePickerModal,
+  CardBadge,
+  EditBadgeButton,
+  useCardBadges,
+  type CardBadgeValue,
+} from "@/components/CardBadgePicker";
+import {
+  buildBookStages,
+  getTopicVisualMeta,
+  resolveBookProgress,
+  type BookStage,
+  type BookStageStatus,
+  type TopicVisualMeta,
+} from "@/lib/book-stages";
+import { ensureBookProgressSynced, useBookProgress } from "@/lib/book-progress";
+
+const TOPIC_ICON_MAP: Record<TopicVisualMeta["iconKey"], LucideIcon> = {
+  grad: GraduationCap,
+  briefcase: Briefcase,
+  leaf: Leaf,
+  cpu: Cpu,
+  health: HeartPulse,
+  trend: TrendingUp,
+  users: Users,
+  landmark: Landmark,
+  atom: Atom,
+  news: Newspaper,
+  palette: Palette,
+  compass: Compass,
+  scale: Scale,
+  book: BookMarked,
+};
+
+function StageCircleAvatar({
+  topic,
+  custom,
+  isCurrent,
+  status,
+}: {
+  topic: string;
+  custom?: CardBadgeValue;
+  isCurrent: boolean;
+  status: BookStageStatus;
+}) {
+  const meta = getTopicVisualMeta(topic);
+  const TopicIcon = TOPIC_ICON_MAP[meta.iconKey] ?? BookMarked;
+
+  return (
+    <div className="relative shrink-0">
+      {custom?.type === "image" && custom.src ? (
+        <img
+          src={custom.src}
+          alt=""
+          className={`h-13 w-13 rounded-full object-cover shadow-sm sm:h-14 sm:w-14 ${
+            isCurrent
+              ? "border-2 border-white ring-2 ring-amber-600/25"
+              : status === "completed"
+                ? "border-2 border-emerald-500/50"
+                : "border-2 border-white dark:border-line"
+          }`}
+        />
+      ) : (
+        <div
+          className={`flex h-13 w-13 items-center justify-center rounded-full shadow-sm sm:h-14 sm:w-14 ${
+            isCurrent
+              ? "border-2 border-white bg-white text-amber-600 ring-2 ring-amber-600/20"
+              : status === "completed"
+                ? "border-2 border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300"
+                : `border-2 border-white dark:border-line ${meta.circleClass}`
+          }`}
+        >
+          {custom?.type === "icon" ? (
+            <CardBadge custom={custom} FallbackIcon={TopicIcon} size={24} />
+          ) : (
+            <TopicIcon size={25} strokeWidth={1.8} />
+          )}
+        </div>
+      )}
+
+      {status === "completed" && (
+        <span className="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full border-2 border-card bg-emerald-500 text-white shadow-xs">
+          <Check size={11} strokeWidth={3} />
+        </span>
+      )}
+    </div>
+  );
+}
 
 export type BookMeta = {
   id: string; // trùng với cột words.source (vd: "book-3000")
@@ -243,10 +349,23 @@ export default function BookSection({
     }
   };
 
-  // Bộ lọc theo cấp độ chuẩn Quizlet (Tất cả / Beginner / Intermediate / Advanced)
+  const { stageMap, reviewedWordIds } = useBookProgress();
+
+  // Bộ lọc theo cấp độ, trạng thái chặng & chế độ xem
   const [tierFilter, setTierFilter] = useState<"all" | "beginner" | "intermediate" | "advanced">("all");
+  const [stageStatusFilter, setStageStatusFilter] = useState<"all" | BookStageStatus>("all");
   const [viewMode, setViewMode] = useState<"modules" | "all">("modules");
   const [moduleSort, setModuleSort] = useState<"default" | "most" | "least" | "az">("default");
+
+  // Tính tiến độ tổng quan cho tất cả bộ sách ở màn hình danh sách ngoài
+  const allBookProgressMap = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof resolveBookProgress>>();
+    for (const b of books) {
+      const stages = buildBookStages(b.id, words);
+      map.set(b.id, resolveBookProgress(b.id, stages, stageMap, reviewedWordIds));
+    }
+    return map;
+  }, [books, words, stageMap, reviewedWordIds]);
 
   const bookWords = useMemo(
     () => (activeBook ? words.filter((w) => w.source === activeBook.id) : []),
@@ -282,7 +401,8 @@ export default function BookSection({
             : w.level === "B2"
             ? "intermediate"
             : "beginner";
-          const haystack = `${w.word} ${w.vi} ${w.en} ${w.topic || ""} ${tierLabel}`.toLowerCase();
+          const topicVi = getTopicVisualMeta(w.topic).vi;
+          const haystack = `${w.word} ${w.vi} ${w.en} ${w.topic || ""} ${topicVi} ${tierLabel}`.toLowerCase();
           if (!haystack.includes(q)) return false;
         }
         return true;
@@ -290,59 +410,81 @@ export default function BookSection({
     [bookWords, bookTopic, bookLevels, tierFilter, bookSearch]
   );
 
-  // Nhóm thành các học phần ~65 từ theo Chủ đề & Cấp độ giống Quizlet
-  const studyModules = useMemo(() => {
-    const CHUNK_SIZE = 65;
-    const groups = new Map<string, Word[]>();
-    for (const w of bookFiltered) {
-      const tierLabel = ["C1", "C2"].includes(w.level)
-        ? "Advanced"
-        : w.level === "B2"
-        ? "Intermediate"
-        : "Beginner";
-      const key = `${tierLabel} · ${w.topic || "General"}`;
-      const list = groups.get(key) ?? [];
-      list.push(w);
-      groups.set(key, list);
-    }
+  // Lộ trình tất cả chặng cố định của bộ sách đang chọn (25 từ/chặng)
+  const allActiveStages = useMemo(
+    () => (activeBook ? buildBookStages(activeBook.id, bookWords) : []),
+    [activeBook, bookWords]
+  );
 
-    const modules: {
-      id: string;
-      title: string;
-      tier: string;
-      topic: string;
-      part: number;
-      totalParts: number;
-      words: Word[];
-    }[] = [];
-    for (const [key, wordList] of groups.entries()) {
-      const [tier, topic] = key.split(" · ");
-      const totalParts = Math.ceil(wordList.length / CHUNK_SIZE);
-      for (let i = 0; i < totalParts; i++) {
-        const slice = wordList.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
-        const title = totalParts > 1 ? `${topic} – Phần ${i + 1}` : topic;
-        modules.push({
-          id: `${key}-p${i + 1}`,
-          title: `IELTS: ${tier} ${title}`,
-          tier,
-          topic,
-          part: i + 1,
-          totalParts,
-          words: slice,
-        });
+  const activeBookProgress = useMemo(
+    () =>
+      activeBook
+        ? resolveBookProgress(activeBook.id, allActiveStages, stageMap, reviewedWordIds)
+        : null,
+    [activeBook, allActiveStages, stageMap, reviewedWordIds]
+  );
+
+  // Lọc danh sách chặng mà vẫn giữ nguyên số thứ tự Chặng 1 → N của sách
+  const filteredStages = useMemo<BookStage[]>(() => {
+    const q = bookSearch.trim().toLowerCase();
+    const list = allActiveStages.filter((stage) => {
+      if (tierFilter === "beginner" && stage.tier !== "Beginner") return false;
+      if (tierFilter === "intermediate" && stage.tier !== "Intermediate") return false;
+      if (tierFilter === "advanced" && stage.tier !== "Advanced") return false;
+
+      if (bookTopic !== "Tất cả") {
+        const normalizedTopic =
+          bookTopic.toLowerCase() === "general" ? "other" : bookTopic.toLowerCase();
+        if (stage.topic.toLowerCase() !== normalizedTopic) return false;
       }
-    }
+
+      if (bookLevels.length > 0) {
+        const hasLevel = stage.words.some((w) => bookLevels.includes(w.level));
+        if (!hasLevel) return false;
+      }
+
+      if (stageStatusFilter !== "all") {
+        const sp = activeBookProgress?.stageProgressMap.get(stage.id);
+        const st = sp?.status ?? "not_started";
+        if (st !== stageStatusFilter) return false;
+      }
+
+      if (q) {
+        const metaMatch =
+          `${stage.titleEn} ${stage.subtitleVi} ${stage.topic} ${stage.topicVi} chặng ${stage.stageNumber}`
+            .toLowerCase()
+            .includes(q);
+        if (!metaMatch) {
+          const wordMatch = stage.words.some((w) =>
+            `${w.word} ${w.vi} ${w.en}`.toLowerCase().includes(q)
+          );
+          if (!wordMatch) return false;
+        }
+      }
+
+      return true;
+    });
 
     if (moduleSort === "most") {
-      modules.sort((a, b) => b.words.length - a.words.length);
-    } else if (moduleSort === "least") {
-      modules.sort((a, b) => a.words.length - b.words.length);
-    } else if (moduleSort === "az") {
-      modules.sort((a, b) => a.title.localeCompare(b.title));
+      return [...list].sort((a, b) => b.words.length - a.words.length);
     }
-
-    return modules;
-  }, [bookFiltered, moduleSort]);
+    if (moduleSort === "least") {
+      return [...list].sort((a, b) => a.words.length - b.words.length);
+    }
+    if (moduleSort === "az") {
+      return [...list].sort((a, b) => a.titleEn.localeCompare(b.titleEn));
+    }
+    return list;
+  }, [
+    allActiveStages,
+    tierFilter,
+    bookTopic,
+    bookLevels,
+    stageStatusFilter,
+    bookSearch,
+    moduleSort,
+    activeBookProgress,
+  ]);
 
   const toggleLevel = (l: string) =>
     setBookLevels((prev) => (prev.includes(l) ? prev.filter((x) => x !== l) : [...prev, l]));
@@ -561,6 +703,7 @@ export default function BookSection({
       );
       await onReload();
       notifyDueUpdated();
+      ensureBookProgressSynced(true);
       setMsg(
         res.enrolled > 0
           ? res.deferred > 0
@@ -575,6 +718,9 @@ export default function BookSection({
     }
   };
 
+  const buildStageHref = (stage: BookStage) =>
+    `/vocab?source=${encodeURIComponent(stage.bookId)}&stageId=${encodeURIComponent(stage.id)}&tier=${encodeURIComponent(stage.tier)}&topic=${encodeURIComponent(stage.topic)}&part=${stage.part}`;
+
   // Màn hình danh sách các bộ sách
   if (!activeBook) {
     return (
@@ -582,12 +728,12 @@ export default function BookSection({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="text-sm text-muted">
             {isAdmin ? (
-              "Bộ sách từ vựng dùng chung của cộng đồng — chỉ Admin được tạo bộ sách mới và bổ sung từ vựng."
+              "Bộ sách từ vựng dùng chung của cộng đồng — học theo từng chặng có lưu tiến độ %, chỉ Admin được tạo bộ sách mới và bổ sung từ."
             ) : (
               <>
-                Bộ sách từ vựng dùng chung của cộng đồng — bạn có thể xem, tra cứu và xuất từ. Để tạo bộ từ cá nhân, hãy dùng mục{" "}
+                Học từ vựng theo từng chặng có lộ trình và theo dõi % hoàn thành cá nhân. Để tự tạo bộ từ riêng, hãy dùng mục{" "}
                 <Link href="/vocab" className="font-semibold text-brand-hover hover:underline">
-                  Thẻ ghi nhớ
+                  Học phần
                 </Link>
                 .
               </>
@@ -645,6 +791,12 @@ export default function BookSection({
           {books.map((b) => {
             const count = words.filter((w) => w.source === b.id).length;
             const badgeKey = `book:${b.id}`;
+            const bp = allBookProgressMap.get(b.id);
+            const pct = bp?.percent ?? 0;
+            const completedStages = bp?.completedStages ?? 0;
+            const totalStages = bp?.totalStages ?? 0;
+            const learnedWords = bp?.learnedWords ?? 0;
+
             return (
               <div
                 key={b.id}
@@ -653,48 +805,80 @@ export default function BookSection({
                   setBookTopic("Tất cả");
                   setBookLevels([]);
                   setBookSearch("");
+                  setStageStatusFilter("all");
                   setAgentCandidates(null);
                   setMsg("");
                   setErr("");
                 }}
-                className="group cursor-pointer rounded-2xl border-2 border-transparent bg-card p-6 text-left transition hover:border-brand-hover"
+                className="group flex cursor-pointer flex-col justify-between rounded-2xl border-2 border-transparent bg-card p-6 text-left shadow-sm shadow-slate-900/5 transition hover:border-brand-hover dark:shadow-black/20"
               >
-                <div className="flex items-center justify-between">
-                  <CardBadge custom={badges[badgeKey]} FallbackIcon={BookMarked} size={30} />
-                  <div className="flex items-center gap-1.5">
-                    {isAdmin && (
-                      <EditBadgeButton
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setEditingBadge({ key: badgeKey, title: b.title });
-                        }}
-                      />
-                    )}
-                    {isAdmin && b.id !== DEFAULT_BOOK.id && (
-                      <button
-                        type="button"
-                        title="Gỡ bộ sách này khỏi danh sách cộng đồng"
-                        onClick={(e) => void detachBook(b, e)}
-                        className="rounded-full p-1 text-muted opacity-0 transition hover:bg-rose-500/20 hover:text-rose-600 group-hover:opacity-100 dark:hover:text-rose-300"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    )}
-                    <span className="rounded-full bg-sky-500/15 px-2.5 py-0.5 text-xs font-bold text-sky-700 dark:bg-sky-400/20 dark:text-sky-300">{b.band}</span>
+                <div>
+                  <div className="flex items-center justify-between">
+                    <CardBadge custom={badges[badgeKey]} FallbackIcon={BookMarked} size={30} />
+                    <div className="flex items-center gap-1.5">
+                      {isAdmin && (
+                        <EditBadgeButton
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditingBadge({ key: badgeKey, title: b.title });
+                          }}
+                        />
+                      )}
+                      {isAdmin && b.id !== DEFAULT_BOOK.id && (
+                        <button
+                          type="button"
+                          title="Gỡ bộ sách này khỏi danh sách cộng đồng"
+                          onClick={(e) => void detachBook(b, e)}
+                          className="rounded-full p-1 text-muted opacity-0 transition hover:bg-rose-500/20 hover:text-rose-600 group-hover:opacity-100 dark:hover:text-rose-300"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      )}
+                      <span className="rounded-full bg-sky-500/15 px-2.5 py-0.5 text-xs font-bold text-sky-700 dark:bg-sky-400/20 dark:text-sky-300">
+                        {b.band}
+                      </span>
+                    </div>
                   </div>
+                  <div className="mt-4 text-lg font-bold text-ink">{b.title}</div>
+                  <div className="mt-1 line-clamp-2 text-sm text-muted">{b.desc}</div>
                 </div>
-                <div className="mt-4 text-lg font-bold">{b.title}</div>
-                <div className="mt-1 line-clamp-2 text-sm text-muted">{b.desc}</div>
-                <div className="mt-4 flex items-center gap-3">
-                  {b.target ? (
+
+                <div className="mt-5 space-y-2 border-t border-line pt-4">
+                  {count > 0 ? (
                     <>
-                      <div className="h-2 flex-1 overflow-hidden rounded-full bg-bg">
-                        <div className="h-full bg-brand-hover" style={{ width: `${Math.min(100, (count / b.target) * 100)}%` }} />
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-ink">
+                          Đã học{" "}
+                          <span className={pct >= 100 ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}>
+                            {pct}%
+                          </span>
+                        </span>
+                        <span className="font-semibold text-muted">
+                          {completedStages}/{totalStages} chặng · {learnedWords}/{count} từ
+                        </span>
                       </div>
-                      <span className="text-xs font-bold text-brand-hover">{count} / {b.target}</span>
+                      <div className="h-2.5 w-full overflow-hidden rounded-full bg-bg">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${
+                            pct >= 100
+                              ? "bg-emerald-500"
+                              : pct > 0
+                                ? "bg-amber-400"
+                                : "bg-brand/30"
+                          }`}
+                          style={{ width: `${Math.min(100, pct)}%` }}
+                        />
+                      </div>
+                      {isAdmin && b.target && count < b.target && (
+                        <div className="text-[11px] font-medium text-muted">
+                          Kho sách đã nạp: {count} / {b.target} từ
+                        </div>
+                      )}
                     </>
                   ) : (
-                    <span className="text-xs font-bold text-brand-hover">{count} từ</span>
+                    <div className="text-xs font-semibold text-muted">
+                      Chưa có từ vựng trong sách
+                    </div>
                   )}
                 </div>
               </div>
@@ -719,6 +903,7 @@ export default function BookSection({
     bookLevels.length > 0 ||
     bookSearch.trim() !== "" ||
     tierFilter !== "all" ||
+    stageStatusFilter !== "all" ||
     moduleSort !== "default";
 
   const resetFilters = () => {
@@ -726,10 +911,22 @@ export default function BookSection({
     setBookLevels([]);
     setBookSearch("");
     setTierFilter("all");
+    setStageStatusFilter("all");
     setModuleSort("default");
   };
 
-  // Bộ lọc hiển thị trực tiếp phía trên danh sách học phần / từ vựng
+  const statusCounts = {
+    all: allActiveStages.length,
+    not_started: 0,
+    in_progress: 0,
+    completed: 0,
+  };
+  for (const stg of allActiveStages) {
+    const st = activeBookProgress?.stageProgressMap.get(stg.id)?.status ?? "not_started";
+    statusCounts[st] += 1;
+  }
+
+  // Bộ lọc hiển thị trực tiếp phía trên danh sách chặng / từ vựng
   const filterControls = bookWords.length > 0 && (
     <div className="space-y-3 rounded-2xl border border-line bg-card/70 p-4">
       <div className="flex flex-wrap items-center gap-2.5">
@@ -738,7 +935,7 @@ export default function BookSection({
           <input
             value={bookSearch}
             onChange={(e) => setBookSearch(e.target.value)}
-            placeholder="Tìm học phần, chủ đề hoặc từ vựng..."
+            placeholder="Tìm chặng học, chủ đề (Anh/Việt) hoặc từ vựng..."
             className="w-full rounded-full border border-line bg-bg py-2 pl-10 pr-4 text-sm outline-none focus:border-brand-hover"
           />
         </div>
@@ -749,7 +946,9 @@ export default function BookSection({
         >
           <option value="Tất cả">Chủ đề: Tất cả ({bookWords.length})</option>
           {bookTopics.map((t) => (
-            <option key={t} value={t}>{t} ({bookTopicCounts.get(t) ?? 0})</option>
+            <option key={t} value={t}>
+              {t} — {getTopicVisualMeta(t).vi} ({bookTopicCounts.get(t) ?? 0})
+            </option>
           ))}
         </select>
         {viewMode === "modules" && (
@@ -758,10 +957,10 @@ export default function BookSection({
             onChange={(e) => setModuleSort(e.target.value as typeof moduleSort)}
             className="rounded-full border border-line bg-bg px-4 py-2 text-sm"
           >
-            <option value="default">Sắp xếp: Mặc định</option>
-            <option value="most">Nhiều thẻ nhất</option>
-            <option value="least">Ít thẻ nhất</option>
-            <option value="az">Tên A → Z</option>
+            <option value="default">Thứ tự: Lộ trình 1 → N</option>
+            <option value="most">Nhiều từ nhất</option>
+            <option value="least">Ít từ nhất</option>
+            <option value="az">Tên chủ đề A → Z</option>
           </select>
         )}
         {hasActiveFilters && (
@@ -775,28 +974,63 @@ export default function BookSection({
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs font-semibold text-muted">CEFR:</span>
-        <button
-          type="button"
-          onClick={() => setBookLevels([])}
-          className={`rounded-full px-3 py-1 text-xs font-semibold ${bookLevels.length === 0 ? "bg-brand text-white" : "bg-bg text-muted hover:text-ink"}`}
-        >
-          Tất cả
-        </button>
-        {bookPresentLevels.map((l) => (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-xs font-semibold text-muted">CEFR:</span>
           <button
             type="button"
-            key={l}
-            onClick={() => toggleLevel(l)}
-            className={`rounded-full px-3 py-1 text-xs font-semibold ${bookLevels.includes(l) ? "bg-brand text-white" : "bg-bg text-muted hover:text-ink"}`}
+            onClick={() => setBookLevels([])}
+            className={`rounded-full px-3 py-1 text-xs font-semibold ${bookLevels.length === 0 ? "bg-brand text-white" : "bg-bg text-muted hover:text-ink"}`}
           >
-            {l} ({bookLevelCounts.get(l) ?? 0})
+            Tất cả
           </button>
-        ))}
+          {bookPresentLevels.map((l) => (
+            <button
+              type="button"
+              key={l}
+              onClick={() => toggleLevel(l)}
+              className={`rounded-full px-3 py-1 text-xs font-semibold ${bookLevels.includes(l) ? "bg-brand text-white" : "bg-bg text-muted hover:text-ink"}`}
+            >
+              {l} ({bookLevelCounts.get(l) ?? 0})
+            </button>
+          ))}
+        </div>
+
+        {viewMode === "modules" && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs font-semibold text-muted">Tiến độ:</span>
+            {(
+              [
+                { key: "all", label: `Tất cả (${statusCounts.all})` },
+                { key: "not_started", label: `Chưa học (${statusCounts.not_started})` },
+                { key: "in_progress", label: `Đang học (${statusCounts.in_progress})` },
+                { key: "completed", label: `Hoàn thành (${statusCounts.completed})` },
+              ] as const
+            ).map((opt) => {
+              const active = stageStatusFilter === opt.key;
+              return (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => setStageStatusFilter(opt.key)}
+                  className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                    active
+                      ? "bg-ink text-bg"
+                      : "bg-bg text-muted hover:text-ink"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );
+
+  const currentStage = activeBookProgress?.currentStage ?? null;
+  const bookPct = activeBookProgress?.percent ?? 0;
 
   return (
     <div className="space-y-6">
@@ -808,7 +1042,11 @@ export default function BookSection({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-start gap-3.5 sm:gap-4">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-brand/20 text-brand-hover sm:h-14 sm:w-14">
-              <BookMarked size={24} strokeWidth={1.5} />
+              <CardBadge
+                custom={badges[`book:${activeBook.id}`]}
+                FallbackIcon={BookMarked}
+                size={26}
+              />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
@@ -816,9 +1054,11 @@ export default function BookSection({
                 <span className="rounded-full bg-sky-500/15 px-2.5 py-0.5 text-xs font-bold text-sky-700 dark:bg-sky-400/20 dark:text-sky-300">{activeBook.band}</span>
               </div>
               <p className="mt-1 line-clamp-2 text-xs text-muted sm:text-sm">{activeBook.desc}</p>
-              <div className="mt-1.5 text-xs font-bold text-brand-hover">
-                {activeBook.target ? `${bookWords.length} / ${activeBook.target} từ` : `${bookWords.length} từ trong sách`}
-              </div>
+              {isAdmin && activeBook.target && (
+                <div className="mt-1 text-xs font-semibold text-muted">
+                  Kho sách đã nạp: {bookWords.length} / {activeBook.target} từ
+                </div>
+              )}
             </div>
           </div>
 
@@ -849,6 +1089,62 @@ export default function BookSection({
             )}
           </div>
         </div>
+
+        {/* Banner Tiến độ Học tập Cá nhân & nút Học tiếp Chặng X */}
+        {activeBookProgress && activeBookProgress.totalStages > 0 && (
+          <div className="mt-5 rounded-2xl border border-line bg-bg/70 p-4 sm:p-5">
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+              <div className="min-w-0 flex-1 space-y-2">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-bold text-ink">Tiến độ học bộ sách:</span>
+                    <span
+                      className={`text-lg font-extrabold ${
+                        bookPct >= 100
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : "text-amber-600 dark:text-amber-400"
+                      }`}
+                    >
+                      {bookPct}%
+                    </span>
+                  </div>
+                  <div className="text-xs font-semibold text-muted">
+                    <b className="text-ink">{activeBookProgress.completedStages}</b>/{activeBookProgress.totalStages} chặng hoàn thành ·{" "}
+                    <b className="text-ink">{activeBookProgress.learnedWords}</b>/{activeBookProgress.totalWords} từ đã học
+                  </div>
+                </div>
+
+                <div className="h-3 w-full overflow-hidden rounded-full bg-card shadow-inner">
+                  <div
+                    className={`h-full rounded-full transition-all duration-500 ${
+                      bookPct >= 100 ? "bg-emerald-500" : "bg-amber-400"
+                    }`}
+                    style={{ width: `${Math.min(100, Math.max(0, bookPct))}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="shrink-0">
+                {currentStage ? (
+                  <Link
+                    href={buildStageHref(currentStage)}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-2xl border-b-[3px] border-amber-600/40 bg-amber-400 px-5 py-2.5 text-sm font-extrabold text-slate-950 shadow-sm transition hover:bg-amber-300 active:translate-y-[1px] sm:w-auto"
+                  >
+                    <Play size={15} fill="currentColor" />
+                    <span>
+                      Học tiếp: Chặng {currentStage.stageNumber} · {currentStage.topicVi}
+                    </span>
+                    <ArrowRight size={15} />
+                  </Link>
+                ) : (
+                  <div className="inline-flex items-center gap-2 rounded-2xl bg-emerald-500/15 px-4 py-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                    <Trophy size={16} /> Đã hoàn thành trọn vẹn bộ sách!
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
 
         {toolsOpen && (
           <div className="mt-5 space-y-5 border-t border-line pt-5">
@@ -1074,13 +1370,13 @@ export default function BookSection({
         </div>
       ) : (
         <div className="space-y-6">
-          {/* Thanh phân loại cấp độ, bộ lọc & chế độ xem kiểu Quizlet */}
+          {/* Thanh phân loại cấp độ, bộ lọc & chế độ xem */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
                 {[
-                  { key: "all", label: "Tất cả" },
-                  { key: "beginner", label: "Beginner Vocabulary (A2–B1)" },
+                  { key: "all", label: "Tất cả cấp độ" },
+                  { key: "beginner", label: "Beginner (A2–B1)" },
                   { key: "intermediate", label: "Intermediate (B2)" },
                   { key: "advanced", label: "Advanced (C1–C2)" },
                 ].map((t) => {
@@ -1105,16 +1401,16 @@ export default function BookSection({
                 <button
                   type="button"
                   onClick={() => setViewMode("modules")}
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition ${
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-bold transition ${
                     viewMode === "modules" ? "bg-brand text-white" : "text-muted hover:text-ink"
                   }`}
                 >
-                  <Layers size={13} /> Học phần
+                  <Layers size={13} /> Lộ trình chặng ({allActiveStages.length})
                 </button>
                 <button
                   type="button"
                   onClick={() => setViewMode("all")}
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition ${
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-bold transition ${
                     viewMode === "all" ? "bg-brand text-white" : "text-muted hover:text-ink"
                   }`}
                 >
@@ -1126,15 +1422,19 @@ export default function BookSection({
             {filterControls}
           </div>
 
-          {/* Chế độ 1: Danh sách học phần chia nhỏ ~65 từ theo Chủ đề kiểu Quizlet */}
+          {/* Chế độ 1: Lộ trình Chặng học dạng thanh ngang dọc bo tròn */}
           {viewMode === "modules" ? (
-            <div className="space-y-4">
-              <div className="text-xs font-bold uppercase tracking-wider text-muted">
-                Gợi ý cho bạn · {studyModules.length} học phần theo chủ đề
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs font-bold uppercase tracking-wider text-muted">
+                <span>
+                  Lộ trình học tập · Hiển thị {filteredStages.length} / {allActiveStages.length} chặng
+                </span>
+                <span>~25 từ / chặng · Tự do chọn chặng</span>
               </div>
-              {studyModules.length === 0 ? (
+
+              {filteredStages.length === 0 ? (
                 <div className="space-y-3 rounded-2xl border border-line bg-card/60 p-8 text-center text-sm text-muted">
-                  <div>Không tìm thấy học phần nào khớp với bộ lọc hiện tại.</div>
+                  <div>Không tìm thấy chặng học nào khớp với bộ lọc hiện tại.</div>
                   {hasActiveFilters && (
                     <button
                       type="button"
@@ -1146,37 +1446,198 @@ export default function BookSection({
                   )}
                 </div>
               ) : (
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {studyModules.map((m) => (
-                    <Link
-                      key={m.id}
-                      href={`/vocab?source=${encodeURIComponent(activeBook.id)}&tier=${encodeURIComponent(m.tier)}&topic=${encodeURIComponent(m.topic)}&part=${m.part}`}
-                      className="group flex cursor-pointer touch-manipulation flex-col justify-between rounded-2xl border border-line bg-card p-5 transition hover:border-brand-hover hover:bg-card-hover hover:shadow-lg hover:shadow-slate-900/5 active:scale-[0.99] dark:hover:shadow-black/20"
-                    >
-                      <div>
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand/15 text-brand-hover">
-                            <Layers size={18} />
+                <div className="flex flex-col gap-3">
+                  {filteredStages.map((stage) => {
+                    const sp = activeBookProgress?.stageProgressMap.get(stage.id);
+                    const status: BookStageStatus = sp?.status ?? "not_started";
+                    const pct = sp?.percent ?? 0;
+                    const learnedCount = sp?.learnedCount ?? 0;
+                    const totalCount = stage.words.length;
+                    const isCurrent = activeBookProgress?.currentStageId === stage.id;
+                    const stageBadgeKey = `stage:${stage.id}`;
+
+                    return (
+                      <Link
+                        key={stage.id}
+                        href={buildStageHref(stage)}
+                        className={`group relative flex touch-manipulation items-center justify-between gap-3.5 rounded-2xl px-4 py-3.5 transition-all active:scale-[0.995] sm:gap-5 sm:px-5 sm:py-4 ${
+                          isCurrent
+                            ? "border border-amber-500/80 border-b-4 bg-amber-400 text-slate-950 shadow-md shadow-amber-500/15 hover:bg-amber-300 dark:border-amber-500 dark:bg-amber-400 dark:text-slate-950 dark:hover:bg-amber-300"
+                            : status === "completed"
+                              ? "border border-emerald-500/35 border-b-[3px] bg-card text-ink hover:border-emerald-500/70 hover:bg-card-hover"
+                              : "border border-line border-b-[3px] bg-card text-ink hover:border-brand-hover hover:bg-card-hover"
+                        }`}
+                      >
+                        <div className="flex min-w-0 flex-1 items-center gap-3.5 sm:gap-4">
+                          <StageCircleAvatar
+                            topic={stage.topic}
+                            custom={badges[stageBadgeKey]}
+                            isCurrent={isCurrent}
+                            status={status}
+                          />
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`truncate text-base font-extrabold sm:text-lg ${
+                                  isCurrent
+                                    ? "text-slate-950"
+                                    : "text-ink group-hover:text-brand-hover"
+                                }`}
+                              >
+                                {stage.titleEn}
+                              </span>
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                  isCurrent
+                                    ? "bg-slate-950/15 text-slate-900"
+                                    : "bg-bg text-muted"
+                                }`}
+                              >
+                                {stage.cefrLabel}
+                              </span>
+                              {isCurrent && (
+                                <span className="rounded-full bg-slate-950 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">
+                                  Chặng hiện tại
+                                </span>
+                              )}
+                            </div>
+
+                            <div
+                              className={`mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-medium sm:text-[13px] ${
+                                isCurrent ? "text-slate-800" : "text-muted"
+                              }`}
+                            >
+                              <span>{stage.subtitleVi}</span>
+                              <span>·</span>
+                              <span>{totalCount} từ</span>
+                            </div>
+
+                            {/* Thanh tiến độ trên màn hình điện thoại */}
+                            {(status !== "not_started" || isCurrent) && (
+                              <div className="mt-2 flex items-center gap-2 sm:hidden">
+                                <div
+                                  className={`h-1.5 flex-1 overflow-hidden rounded-full ${
+                                    isCurrent ? "bg-slate-950/15" : "bg-bg"
+                                  }`}
+                                >
+                                  <div
+                                    className={`h-full rounded-full ${
+                                      isCurrent
+                                        ? "bg-slate-950"
+                                        : status === "completed"
+                                          ? "bg-emerald-500"
+                                          : "bg-amber-400"
+                                    }`}
+                                    style={{ width: `${Math.min(100, pct)}%` }}
+                                  />
+                                </div>
+                                <span
+                                  className={`text-[11px] font-bold tabular-nums ${
+                                    isCurrent
+                                      ? "text-slate-900"
+                                      : status === "completed"
+                                        ? "text-emerald-600 dark:text-emerald-400"
+                                        : "text-amber-600 dark:text-amber-400"
+                                  }`}
+                                >
+                                  {pct}%
+                                </span>
+                              </div>
+                            )}
                           </div>
-                          <span className="rounded-full bg-line px-2.5 py-0.5 text-[11px] font-semibold text-muted">
-                            {m.tier}
-                          </span>
                         </div>
-                        <div className="mt-3 font-bold text-ink group-hover:text-brand-hover">
-                          {m.title}
+
+                        {/* Khu vực trạng thái & thanh % bên phải (Desktop/Tablet) + mũi tên */}
+                        <div className="flex shrink-0 items-center gap-2.5 sm:gap-3.5">
+                          {isAdmin && (
+                            <EditBadgeButton
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setEditingBadge({
+                                  key: stageBadgeKey,
+                                  title: `Chặng ${stage.stageNumber}: ${stage.titleEn}`,
+                                });
+                              }}
+                            />
+                          )}
+
+                          <div className="hidden min-w-[132px] flex-col items-end gap-1.5 sm:flex">
+                            {status === "completed" ? (
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                                  isCurrent
+                                    ? "bg-slate-950 text-white"
+                                    : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                                }`}
+                              >
+                                <CheckCircle2 size={12} /> Hoàn thành
+                                {sp?.bestScore != null ? ` · ${sp.bestScore}%` : ""}
+                              </span>
+                            ) : status === "in_progress" ? (
+                              <span
+                                className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                                  isCurrent
+                                    ? "bg-slate-950/15 text-slate-950"
+                                    : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                                }`}
+                              >
+                                Đang học · {learnedCount}/{totalCount} từ
+                              </span>
+                            ) : isCurrent ? (
+                              <span className="rounded-full bg-slate-950/15 px-2.5 py-0.5 text-[11px] font-bold text-slate-950">
+                                Bắt đầu học →
+                              </span>
+                            ) : (
+                              <span className="text-xs font-semibold text-muted">
+                                Chưa học · 0%
+                              </span>
+                            )}
+
+                            <div className="flex w-full items-center gap-2">
+                              <div
+                                className={`h-1.5 flex-1 overflow-hidden rounded-full ${
+                                  isCurrent ? "bg-slate-950/15" : "bg-bg"
+                                }`}
+                              >
+                                <div
+                                  className={`h-full rounded-full transition-all duration-300 ${
+                                    isCurrent
+                                      ? "bg-slate-950"
+                                      : status === "completed"
+                                        ? "bg-emerald-500"
+                                        : "bg-amber-400"
+                                  }`}
+                                  style={{ width: `${Math.min(100, pct)}%` }}
+                                />
+                              </div>
+                              <span
+                                className={`w-8 text-right text-[11px] font-bold tabular-nums ${
+                                  isCurrent
+                                    ? "text-slate-950"
+                                    : status === "completed"
+                                      ? "text-emerald-600 dark:text-emerald-400"
+                                      : "text-muted"
+                                }`}
+                              >
+                                {pct}%
+                              </span>
+                            </div>
+                          </div>
+
+                          <ChevronRight
+                            size={18}
+                            className={
+                              isCurrent
+                                ? "text-slate-900 transition group-hover:translate-x-0.5"
+                                : "text-muted transition group-hover:translate-x-0.5 group-hover:text-ink"
+                            }
+                          />
                         </div>
-                        <div className="mt-1 text-xs text-muted">
-                          {m.words.length} thẻ · Tác giả: IELTS Personal
-                        </div>
-                      </div>
-                      <div className="mt-4 flex items-center justify-between border-t border-line/60 pt-3">
-                        <span className="inline-flex items-center gap-1 text-xs font-bold text-brand-hover group-hover:underline">
-                          Học Flashcards →
-                        </span>
-                        <span className="text-[11px] text-muted">{m.words[0]?.level}</span>
-                      </div>
-                    </Link>
-                  ))}
+                      </Link>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1189,6 +1650,15 @@ export default function BookSection({
             </>
           )}
         </div>
+      )}
+
+      {isAdmin && editingBadge && (
+        <BadgePickerModal
+          title={editingBadge.title}
+          current={badges[editingBadge.key]}
+          onSelect={(val) => saveBadge(editingBadge.key, val)}
+          onClose={() => setEditingBadge(null)}
+        />
       )}
     </div>
   );

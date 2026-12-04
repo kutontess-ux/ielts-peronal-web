@@ -93,11 +93,13 @@ export default function StudySetMatch({
   title,
   words,
   onBack,
+  onCompleted,
 }: {
   setId: string;
   title: string;
   words: Word[];
   onBack: () => void;
+  onCompleted?: (result: { matchedWordIds: number[]; elapsedMs: number }) => void;
 }) {
   const [round, setRound] = useState(() => buildRoundCards(words));
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
@@ -206,6 +208,7 @@ export default function StudySetMatch({
         }, 220);
 
         if (isLastPair) {
+          const roundWordIds = Array.from(new Set(round.cards.map((c) => c.wordId)));
           finishTimerRef.current = setTimeout(() => {
             const finalDuration = Math.max(100, Date.now() - startMsRef.current - 250);
             setElapsedMs(finalDuration);
@@ -217,6 +220,7 @@ export default function StudySetMatch({
             }
             setIsNewRecord(beatRecord);
             setFinishedMs(finalDuration);
+            onCompleted?.({ matchedWordIds: roundWordIds, elapsedMs: finalDuration });
           }, 250);
         }
         return;
@@ -229,7 +233,7 @@ export default function StudySetMatch({
         setMismatchUids(null);
       }, 420);
     },
-    [bestMs, finishedMs, justMatchedIds, matchedIds, mismatchUids, round.cards, round.pairCount, selectedUid, setId]
+    [bestMs, finishedMs, justMatchedIds, matchedIds, mismatchUids, onCompleted, round.cards, round.pairCount, selectedUid, setId]
   );
 
   if (words.length < 2) {

@@ -69,6 +69,7 @@ export type FlashcardCompletionPayload = {
   unknownCount: number;
   totalCount: number;
   scorePct: number;
+  learnedWordIds?: number[];
 };
 
 export default function Flashcards({
@@ -191,12 +192,18 @@ export default function Flashcards({
             ? 100
             : Math.round((knownCount / totalClassified) * 100);
 
+        const learnedWordIds =
+          totalClassified === 0
+            ? deck.map((w) => w.id)
+            : nextHistory.filter((h) => h.status === "known").map((h) => h.word.id);
+
         recordStudySetSession({ setId, title, wordCount: deck.length });
         const schedule = onCompleted?.({
           knownCount,
           unknownCount,
           totalCount: deck.length,
           scorePct,
+          learnedWordIds,
         });
         if (schedule) {
           setReviewSchedule(schedule);

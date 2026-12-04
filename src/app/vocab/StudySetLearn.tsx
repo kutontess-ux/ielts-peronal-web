@@ -49,6 +49,7 @@ export type LearnCompletionPayload = {
   unknownCount: number;
   totalCount: number;
   scorePct: number;
+  learnedWordIds?: number[];
 };
 
 type LearnMode = "mixed" | "choice" | "type";
@@ -418,8 +419,18 @@ export default function StudySetLearn({
       const knownCount = Math.max(0, totalCount - unknownCount);
       const scorePct = Math.round((knownCount / Math.max(1, totalCount)) * 100);
 
+      const learnedWordIds = sessionWords
+        .filter((w) => !finalMissedIds.has(w.id))
+        .map((w) => w.id);
+
       recordStudySetSession({ setId, title, wordCount: totalCount });
-      const result = onCompleted?.({ knownCount, unknownCount, totalCount, scorePct });
+      const result = onCompleted?.({
+        knownCount,
+        unknownCount,
+        totalCount,
+        scorePct,
+        learnedWordIds,
+      });
       if (result) {
         setReviewSchedule(result);
       }
