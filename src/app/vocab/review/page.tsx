@@ -2163,10 +2163,28 @@ export default function Review() {
                 </div>
               )}
 
-              {(card.vi || card.en) && (
-                <div className="mt-3 break-words text-3xl font-bold text-ink sm:text-4xl">
-                  {card.vi || card.en}
-                </div>
+              {promptSide === "meaning" ? (
+                <>
+                  <div className="mt-3 break-words text-3xl font-bold text-ink sm:text-4xl">
+                    {card.word}
+                  </div>
+                  {card.ipa && <div className="mt-1 text-sm text-muted">{card.ipa}</div>}
+                  {(card.vi || card.en) && (
+                    <div className="mt-1.5 text-sm font-semibold text-ink/80">
+                      {card.vi || card.en}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  {(card.vi || card.en) && (
+                    <div className="mt-3 break-words text-3xl font-bold text-ink sm:text-4xl">
+                      {card.vi || card.en}
+                    </div>
+                  )}
+                  <div className="mt-1.5 text-sm font-semibold text-ink/80">{card.word}</div>
+                  {card.ipa && <div className="text-xs text-muted">{card.ipa}</div>}
+                </>
               )}
               {!feedback.isCorrect && !feedback.meaningMatch && (
                 <div className="mt-1 text-xs opacity-90">Bạn đã chọn/nhập: {feedback.typed}</div>
