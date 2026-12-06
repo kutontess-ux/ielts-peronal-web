@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { AlertTriangle, BookOpenCheck, Loader2, ShieldCheck } from "lucide-react";
+import { AlertTriangle, Loader2, ShieldCheck, Zap } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser";
 import { CharacterLoader } from "@/components/CharacterLoader";
 import { OwlIcon } from "@/components/BrandLogo";
@@ -20,7 +20,7 @@ function LoginCard() {
   const nextPath = searchParams.get("next") || "/";
   const initialError = searchParams.get("error") || "";
   const setupParam = searchParams.get("setup") || "";
-  const [loading, setLoading] = useState(false);
+  const [loadingMode, setLoadingMode] = useState<"google" | "guest" | null>(null);
   const [error, setError] = useState(initialError);
   const [status, setStatus] = useState<AuthStatus | null>(null);
 
@@ -37,12 +37,13 @@ function LoginCard() {
     };
   }, []);
 
+  const safeNext = nextPath.startsWith("/") && !nextPath.startsWith("//") ? nextPath : "/";
+
   const handleGoogleLogin = async () => {
-    setLoading(true);
+    setLoadingMode("google");
     setError("");
     try {
       const supabase = createSupabaseBrowserClient();
-      const safeNext = nextPath.startsWith("/") && !nextPath.startsWith("//") ? nextPath : "/";
       const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext)}`;
       const { error: oauthErr } = await supabase.auth.signInWithOAuth({
         provider: "google",
@@ -54,13 +55,31 @@ function LoginCard() {
       if (oauthErr) throw oauthErr;
     } catch (e) {
       setError((e as Error).message);
-      setLoading(false);
+      setLoadingMode(null);
+    }
+  };
+
+  const handleGuestLogin = async () => {
+    setLoadingMode("guest");
+    setError("");
+    try {
+      const res = await fetch("/api/auth/guest", { method: "POST" });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "Không thể vào nhanh lúc này.");
+      }
+      window.location.assign(safeNext);
+    } catch (e) {
+      setError((e as Error).message);
+      setLoadingMode(null);
     }
   };
 
   const missingEnv = setupParam === "missing_env" || (status !== null && !status.authConfigured);
+  const missingSecret = status !== null && !status.secretConfigured;
   const missingMigration = status !== null && !status.migrationReady;
   const missingAdminEmail = status !== null && !status.adminEmailsConfigured;
+  const isBusy = loadingMode !== null;
 
   return (
     <div className="flex min-h-[75vh] items-center justify-center sm:px-4">
@@ -73,7 +92,7 @@ function LoginCard() {
           LonTon<span className="text-brand-hover">Vocab</span>
         </h1>
         <p className="mt-2 text-sm text-muted">
-          Đăng nhập bằng tài khoản Google để truy cập kho từ vựng và dữ liệu học tập của bạn.
+          Đăng nhập bằng Google hoặc vào nhanh để truy cập kho từ vựng và dữ liệu học tập của bạn.
         </p>
 
         {(missingEnv || missingMigration || missingAdminEmail) && (
@@ -115,11 +134,31 @@ function LoginCard() {
 
         <button
           type="button"
-          onClick={handleGoogleLogin}
-          disabled={loading || missingEnv}
-          className="mt-6 flex w-full items-center justify-center gap-3 rounded-2xl border border-line bg-bg px-5 py-3.5 text-sm font-bold text-ink transition hover:border-brand hover:bg-card-hover disabled:opacity-50"
+          onClick={handleGuestLogin}
+          disabled={isBusy || missingEnv || missingSecret}
+          className="mt-6 flex w-full items-center justify-center gap-2.5 rounded-2xl bg-brand px-5 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-brand-hover disabled:opacity-50"
         >
-          {loading ? (
+          {loadingMode === "guest" ? (
+            <Loader2 size={18} className="animate-spin" />
+          ) : (
+            <Zap size={18} />
+          )}
+          {loadingMode === "guest" ? "Đang tạo phiên dùng thử..." : "Vào nhanh không cần tài khoản"}
+        </button>
+
+        <div className="my-4 flex items-center gap-3 text-xs text-muted">
+          <div className="h-px flex-1 bg-line" />
+          <span>hoặc</span>
+          <div className="h-px flex-1 bg-line" />
+        </div>
+
+        <button
+          type="button"
+          onClick={handleGoogleLogin}
+          disabled={isBusy || missingEnv}
+          className="flex w-full items-center justify-center gap-3 rounded-2xl border border-line bg-bg px-5 py-3.5 text-sm font-bold text-ink transition hover:border-brand hover:bg-card-hover disabled:opacity-50"
+        >
+          {loadingMode === "google" ? (
             <Loader2 size={18} className="animate-spin" />
           ) : (
             <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
@@ -141,12 +180,12 @@ function LoginCard() {
               />
             </svg>
           )}
-          {loading ? "Đang chuyển hướng tới Google..." : "Tiếp tục với Google"}
+          {loadingMode === "google" ? "Đang chuyển hướng tới Google..." : "Tiếp tục với Google"}
         </button>
 
         <div className="mt-5 flex items-center justify-center gap-1.5 text-xs text-muted">
           <ShieldCheck size={14} className="text-emerald-500" />
-          Dữ liệu cũ của bạn vẫn nguyên vẹn và sẽ tự gán cho tài khoản Admin
+          Bạn có thể đăng xuất để đăng nhập Google bất cứ lúc nào
         </div>
       </div>
     </div>
