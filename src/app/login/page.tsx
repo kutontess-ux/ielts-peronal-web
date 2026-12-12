@@ -2,8 +2,9 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { AlertTriangle, Loader2, ShieldCheck, Zap } from "lucide-react";
+import { AlertTriangle, Loader2, LogIn, ShieldCheck, Zap } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser";
+import { normalizeLoginIdentifier } from "@/lib/auth-identifier";
 import { CharacterLoader } from "@/components/CharacterLoader";
 import { OwlIcon } from "@/components/BrandLogo";
 
@@ -20,7 +21,9 @@ function LoginCard() {
   const nextPath = searchParams.get("next") || "/";
   const initialError = searchParams.get("error") || "";
   const setupParam = searchParams.get("setup") || "";
-  const [loadingMode, setLoadingMode] = useState<"google" | "guest" | null>(null);
+  const [loadingMode, setLoadingMode] = useState<"google" | "guest" | "password" | null>(null);
+  const [identifier, setIdentifier] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState(initialError);
   const [status, setStatus] = useState<AuthStatus | null>(null);
 
@@ -75,6 +78,39 @@ function LoginCard() {
     }
   };
 
+  const handlePasswordLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = normalizeLoginIdentifier(identifier);
+    if (!parsed.ok) {
+      setError(parsed.error);
+      return;
+    }
+    if (!password) {
+      setError("Vui lòng nhập mật khẩu.");
+      return;
+    }
+
+    setLoadingMode("password");
+    setError("");
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const { error: signInErr } = await supabase.auth.signInWithPassword({
+        email: parsed.email,
+        password,
+      });
+      if (signInErr) {
+        if (/invalid login credentials/i.test(signInErr.message)) {
+          throw new Error("Sai tên đăng nhập / SĐT / email hoặc mật khẩu.");
+        }
+        throw signInErr;
+      }
+      window.location.assign(safeNext);
+    } catch (err) {
+      setError((err as Error).message);
+      setLoadingMode(null);
+    }
+  };
+
   const missingEnv = setupParam === "missing_env" || (status !== null && !status.authConfigured);
   const missingSecret = status !== null && !status.secretConfigured;
   const missingMigration = status !== null && !status.migrationReady;
@@ -92,7 +128,7 @@ function LoginCard() {
           LonTon<span className="text-brand-hover">Vocab</span>
         </h1>
         <p className="mt-2 text-sm text-muted">
-          Đăng nhập bằng Google hoặc vào nhanh để truy cập kho từ vựng và dữ liệu học tập của bạn.
+          Vào nhanh để trải nghiệm ngay, hoặc đăng nhập để đồng bộ kho từ vựng và tiến độ học tập.
         </p>
 
         {(missingEnv || missingMigration || missingAdminEmail) && (
@@ -148,15 +184,48 @@ function LoginCard() {
 
         <div className="my-4 flex items-center gap-3 text-xs text-muted">
           <div className="h-px flex-1 bg-line" />
-          <span>hoặc</span>
+          <span>hoặc đăng nhập</span>
           <div className="h-px flex-1 bg-line" />
         </div>
+
+        <form onSubmit={handlePasswordLogin} className="space-y-2.5 text-left">
+          <input
+            type="text"
+            value={identifier}
+            onChange={(e) => setIdentifier(e.target.value)}
+            placeholder="Tên đăng nhập, SĐT hoặc Email"
+            autoComplete="username"
+            disabled={isBusy || missingEnv}
+            className="w-full rounded-xl border border-line bg-bg px-3.5 py-2.5 text-sm text-ink outline-none transition focus:border-brand disabled:opacity-50"
+          />
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Mật khẩu"
+            autoComplete="current-password"
+            disabled={isBusy || missingEnv}
+            className="w-full rounded-xl border border-line bg-bg px-3.5 py-2.5 text-sm text-ink outline-none transition focus:border-brand disabled:opacity-50"
+          />
+          <button
+            type="submit"
+            disabled={isBusy || missingEnv}
+            className="flex w-full items-center justify-center gap-2 rounded-2xl border border-line bg-bg px-5 py-3 text-sm font-bold text-ink transition hover:border-brand hover:bg-card-hover disabled:opacity-50"
+          >
+            {loadingMode === "password" ? (
+              <Loader2 size={17} className="animate-spin" />
+            ) : (
+              <LogIn size={17} />
+            )}
+            {loadingMode === "password" ? "Đang đăng nhập..." : "Đăng nhập bằng tài khoản"}
+          </button>
+        </form>
 
         <button
           type="button"
           onClick={handleGoogleLogin}
           disabled={isBusy || missingEnv}
-          className="flex w-full items-center justify-center gap-3 rounded-2xl border border-line bg-bg px-5 py-3.5 text-sm font-bold text-ink transition hover:border-brand hover:bg-card-hover disabled:opacity-50"
+          className="mt-2.5 flex w-full items-center justify-center gap-3 rounded-2xl border border-line bg-bg px-5 py-3 text-sm font-bold text-ink transition hover:border-brand hover:bg-card-hover disabled:opacity-50"
         >
           {loadingMode === "google" ? (
             <Loader2 size={18} className="animate-spin" />
@@ -185,7 +254,7 @@ function LoginCard() {
 
         <div className="mt-5 flex items-center justify-center gap-1.5 text-xs text-muted">
           <ShieldCheck size={14} className="text-emerald-500" />
-          Bạn có thể đăng xuất để đăng nhập Google bất cứ lúc nào
+          Vào nhanh xong có thể lưu thành tài khoản chính thức trong mục Tài khoản
         </div>
       </div>
     </div>

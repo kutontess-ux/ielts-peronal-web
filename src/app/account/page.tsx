@@ -11,6 +11,7 @@ import {
   Check,
   ChevronRight,
   Image as ImageIcon,
+  KeyRound,
   Layers,
   Library,
   Link2,
@@ -29,6 +30,7 @@ import { CharacterLoader } from "@/components/CharacterLoader";
 import ThemeToggle from "@/components/ThemeToggle";
 import { AVATAR_PRESETS, PresetAvatarIcon, UserAvatar } from "@/components/UserAvatar";
 import { VoiceSettingsButton } from "@/components/VoiceSettingsModal";
+import { formatDisplayIdentifier, isGuestEmail } from "@/lib/auth-identifier";
 import { parsePresetAvatar, toPresetAvatarUrl } from "@/lib/avatar-presets";
 import { notifySettingsUpdated } from "@/lib/due-events";
 import { DEFAULT_USER_SETTINGS, type UserSettings } from "@/lib/srs";
@@ -125,6 +127,10 @@ export default function AccountPage() {
   const [settingsMsg, setSettingsMsg] = useState<{ type: "ok" | "err"; text: string } | null>(
     null
   );
+  const [upgradeIdentifier, setUpgradeIdentifier] = useState("");
+  const [upgradePassword, setUpgradePassword] = useState("");
+  const [upgradingAccount, setUpgradingAccount] = useState(false);
+  const [upgradeMsg, setUpgradeMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => {
@@ -316,6 +322,46 @@ export default function AccountPage() {
     }
   };
 
+  const isGuest = isGuestEmail(me.profile.email);
+  const displayIdentifier = isGuest
+    ? "Tài khoản dùng thử (Khách)"
+    : formatDisplayIdentifier(me.profile.email);
+
+  const handleUpgradeAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setUpgradingAccount(true);
+    setUpgradeMsg(null);
+    try {
+      const res = await fetch("/api/auth/upgrade", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          identifier: upgradeIdentifier,
+          password: upgradePassword,
+          full_name: currentName,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        profile?: MeInfo["profile"];
+      };
+      if (!res.ok || !data.ok || !data.profile) {
+        throw new Error(data.error || "Không thể tạo tài khoản lúc này.");
+      }
+      setCachedMe({ ...me, profile: data.profile });
+      setUpgradePassword("");
+      setUpgradeMsg({
+        type: "ok",
+        text: "Đã lưu tài khoản thành công! Toàn bộ dữ liệu học tập của bạn đã được giữ nguyên.",
+      });
+    } catch (err) {
+      setUpgradeMsg({ type: "err", text: (err as Error).message });
+    } finally {
+      setUpgradingAccount(false);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-3xl space-y-6 pb-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -336,6 +382,91 @@ export default function AccountPage() {
         )}
       </div>
 
+      {isGuest && (
+        <section className="rounded-2xl border border-brand/40 bg-brand/5 p-5 sm:p-6">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand/15 text-brand dark:text-brand-hover">
+              <KeyRound size={20} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-base font-bold text-ink">
+                Lưu tài khoản để không mất dữ liệu
+              </h2>
+              <p className="mt-1 text-xs text-muted">
+                Bạn đang dùng phiên khách. Nhập <strong>Tên đăng nhập, SĐT hoặc Email</strong> cùng mật khẩu để lưu tài khoản chính thức — toàn bộ từ vựng và tiến độ hiện tại sẽ được giữ nguyên.
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleUpgradeAccount} className="mt-4 space-y-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="upgrade-identifier"
+                  className="block text-xs font-bold uppercase tracking-wider text-muted"
+                >
+                  Tên đăng nhập / SĐT / Email
+                </label>
+                <input
+                  id="upgrade-identifier"
+                  type="text"
+                  required
+                  value={upgradeIdentifier}
+                  onChange={(e) => setUpgradeIdentifier(e.target.value)}
+                  placeholder="vd: 0912345678 hoặc tenban"
+                  className="mt-1.5 w-full rounded-xl border border-line bg-bg px-3.5 py-2.5 text-sm text-ink outline-none focus:border-brand"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="upgrade-password"
+                  className="block text-xs font-bold uppercase tracking-wider text-muted"
+                >
+                  Mật khẩu (tối thiểu 6 ký tự)
+                </label>
+                <input
+                  id="upgrade-password"
+                  type="password"
+                  required
+                  minLength={6}
+                  value={upgradePassword}
+                  onChange={(e) => setUpgradePassword(e.target.value)}
+                  placeholder="Nhập mật khẩu..."
+                  className="mt-1.5 w-full rounded-xl border border-line bg-bg px-3.5 py-2.5 text-sm text-ink outline-none focus:border-brand"
+                />
+              </div>
+            </div>
+
+            {upgradeMsg && (
+              <div
+                className={`rounded-xl px-3.5 py-2 text-xs font-medium ${
+                  upgradeMsg.type === "ok"
+                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                    : "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                }`}
+              >
+                {upgradeMsg.text}
+              </div>
+            )}
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={upgradingAccount}
+                className="inline-flex items-center gap-1.5 rounded-full bg-brand px-5 py-2 text-xs font-bold text-white transition hover:bg-brand-hover disabled:opacity-50"
+              >
+                {upgradingAccount ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <Save size={14} />
+                )}
+                {upgradingAccount ? "Đang lưu tài khoản..." : "Tạo tài khoản & Lưu tiến độ"}
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+
       {/* 1. Hồ sơ cá nhân */}
       <section className="rounded-2xl border border-line bg-card p-5 sm:p-6">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
@@ -348,7 +479,7 @@ export default function AccountPage() {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="truncate text-xl font-bold text-ink">
-                {currentName || me.profile.email.split("@")[0]}
+                {currentName || displayIdentifier}
               </h2>
               <span
                 className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
@@ -357,10 +488,10 @@ export default function AccountPage() {
                     : "bg-bg text-muted"
                 }`}
               >
-                {me.isAdmin ? "Admin" : "Thành viên"}
+                {me.isAdmin ? "Admin" : isGuest ? "Khách" : "Thành viên"}
               </span>
             </div>
-            <div className="mt-0.5 truncate text-sm text-muted">{me.profile.email}</div>
+            <div className="mt-0.5 truncate text-sm text-muted">{displayIdentifier}</div>
             <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted">
               <span className="inline-flex items-center gap-1.5">
                 <Calendar size={14} />
